@@ -250,6 +250,25 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
         self.success(self.run_action('INSTALL'))
         self.assertEqual((self.state / 'baseline/lang_data.zip').read_bytes(), baseline)
 
+    def test_differing_datasets_are_reported_without_writing(self):
+        def crc(data):
+            c = 0xFFFF
+            for x in data:
+                c ^= x << 8
+                for _ in range(8):
+                    c = ((c << 1) ^ 0x1021) & 0xFFFF if c & 0x8000 else (c << 1) & 0xFFFF
+            return c
+        body = b'en_US\0' * 3 + b'C1'
+        us = (body + crc(body).to_bytes(2, 'big')).hex().upper()
+        (self.store / '3221422085').write_text(us + '\n')
+        for action in ['CHECK', 'INSTALL']:
+            result = self.run_action(action)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('0x280 (default languages, key 3221422085) differs; current: ' + us, result.stdout)
+            self.assertNotIn('2D00 (visible languages', result.stdout)
+        self.assertFalse(self.state.exists())
+        self.assertFalse((self.root / 'writes').exists())
+
     def test_corrupt_payload_unknown_baseline_and_low_space_do_not_write(self):
         (self.package / 'payload/lang_uk_hook.jar').write_bytes(b'corrupt')
         self.assertNotEqual(self.run_action('INSTALL').returncode, 0)

@@ -567,6 +567,13 @@ ORIGINAL=$(cat "$PACKAGE/target/2d00.original.hex") || die 'Missing original dat
 TARGET=$(cat "$PACKAGE/target/2d00.uk.hex") || die 'Missing target dataset'
 ORIGINAL280=$(cat "$PACKAGE/target/280.original.hex") || die 'Missing original defaults'
 say "[${SECONDS}s] Persistence values read and CRC-checked."
+# Read-only report for a unit whose datasets differ from the reviewed originals (e.g. a US-to-EU
+# converted unit): which record differs and its current value, so it can be reviewed offline.
+baseline_differs() {
+    [ "$CURRENT" = "$ORIGINAL" ] || say "  2D00 (visible languages, key $KEY) differs; current: $CURRENT"
+    [ "$CURRENT280" = "$ORIGINAL280" ] || say "  0x280 (default languages, key $KEY280) differs; current: $CURRENT280 expected: $ORIGINAL280"
+    die "$1"
+}
 
 if [ "$ACTION" = CHECK ]; then
     require_space
@@ -598,7 +605,7 @@ if [ "$ACTION" = CHECK ]; then
         else die 'Unfinished package state exists; inspect the recovery log'; fi
     else
         verify_stock
-        [ "$CURRENT" = "$ORIGINAL" ] && [ "$CURRENT280" = "$ORIGINAL280" ] || die 'Datasets differ from reviewed originals'
+        [ "$CURRENT" = "$ORIGINAL" ] && [ "$CURRENT280" = "$ORIGINAL280" ] || baseline_differs 'Datasets differ from reviewed originals'
         for FILE in "$LSD/jars/lang_uk_hook.jar" "$LSD/jars/lang_uk_voice.jar" "$LSD/images/HMISettingsEvoHigh/1100076.png"; do
             [ ! -e "$FILE" ] && [ ! -L "$FILE" ] || die "Existing unmanaged localization file: $FILE"
         done
@@ -620,7 +627,7 @@ mv "$PACKAGE/ACTION.txt.new" "$PACKAGE/ACTION.txt" || die 'Cannot reset action'
 if [ "$ACTION" = INSTALL ]; then
     require_space
     verify_stock
-    [ "$CURRENT" = "$ORIGINAL" ] && [ "$CURRENT280" = "$ORIGINAL280" ] || die 'Datasets are not the reviewed originals'
+    [ "$CURRENT" = "$ORIGINAL" ] && [ "$CURRENT280" = "$ORIGINAL280" ] || baseline_differs 'Datasets are not the reviewed originals'
     for FILE in "$LSD/jars/lang_uk_hook.jar" "$LSD/jars/lang_uk_voice.jar" "$LSD/images/HMISettingsEvoHigh/1100076.png"; do
         [ ! -e "$FILE" ] && [ ! -L "$FILE" ] || die "Existing unmanaged file: $FILE"
     done
