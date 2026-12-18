@@ -1,14 +1,14 @@
 {
-  "sha256": "995440ea06cec135a37f53a4ac8fdff279b6e6d0d289e4d056738612fd4710b3",
+  "sha256": "d6e45555c77f15cbcd14be28d13c5df0112b04e30fec4ebce17dc93e73ae241c",
   "entries": 442,
   "modules": 22,
   "tables": 418,
   "nonempty_stock_counterpart_slots": 15400,
-  "appended_language_name_slots": 1,
-  "non_cyrillic_candidates": 6085,
-  "same_as_english_candidates": 5022,
-  "differing_candidates": 1063,
-  "stock_locale_changes": "Only appended Ukrainian language name in HMISettingsEvoHigh",
+  "appended_language_name_slots": 3,
+  "non_cyrillic_candidates": 6466,
+  "same_as_english_candidates": 5463,
+  "differing_candidates": 1003,
+  "stock_locale_changes": "Only appended Ukrainian, British English and American English language names in HMISettingsEvoHigh",
   "target_structure": "All 22 Ukrainian modules preserve A4 K3346 slot, flag, empty and placeholder structure",
   "model_token_audit": [
     {
@@ -87,22 +87,22 @@
     {
       "module": "HMICarEvoHigh",
       "nonempty_slots": 1269,
-      "non_cyrillic_candidates": 91,
-      "same_as_english_candidates": 89,
-      "differing_candidates": 2
+      "non_cyrillic_candidates": 94,
+      "same_as_english_candidates": 90,
+      "differing_candidates": 4
     },
     {
       "module": "HMIConnectivityEvoHigh",
       "nonempty_slots": 363,
-      "non_cyrillic_candidates": 20,
+      "non_cyrillic_candidates": 21,
       "same_as_english_candidates": 20,
-      "differing_candidates": 0
+      "differing_candidates": 1
     },
     {
       "module": "HMIEarlyAppsEvoHigh",
       "nonempty_slots": 536,
-      "non_cyrillic_candidates": 12,
-      "same_as_english_candidates": 12,
+      "non_cyrillic_candidates": 11,
+      "same_as_english_candidates": 11,
       "differing_candidates": 0
     },
     {
@@ -115,9 +115,9 @@
     {
       "module": "HMIEngineeringEvoHigh",
       "nonempty_slots": 106,
-      "non_cyrillic_candidates": 11,
+      "non_cyrillic_candidates": 9,
       "same_as_english_candidates": 9,
-      "differing_candidates": 2
+      "differing_candidates": 0
     },
     {
       "module": "HMIInfoEvoHigh",
@@ -129,72 +129,72 @@
     {
       "module": "HMIMediaEvoHigh",
       "nonempty_slots": 1375,
-      "non_cyrillic_candidates": 125,
+      "non_cyrillic_candidates": 129,
       "same_as_english_candidates": 123,
-      "differing_candidates": 2
+      "differing_candidates": 6
     },
     {
       "module": "HMIMessagingEvoHigh",
       "nonempty_slots": 416,
-      "non_cyrillic_candidates": 50,
-      "same_as_english_candidates": 39,
-      "differing_candidates": 11
+      "non_cyrillic_candidates": 65,
+      "same_as_english_candidates": 46,
+      "differing_candidates": 19
     },
     {
       "module": "HMINaviEvoHigh",
       "nonempty_slots": 1369,
-      "non_cyrillic_candidates": 161,
-      "same_as_english_candidates": 161,
-      "differing_candidates": 0
+      "non_cyrillic_candidates": 196,
+      "same_as_english_candidates": 183,
+      "differing_candidates": 13
     },
     {
       "module": "HMIOnlineEvoHigh",
       "nonempty_slots": 617,
-      "non_cyrillic_candidates": 78,
-      "same_as_english_candidates": 68,
-      "differing_candidates": 10
+      "non_cyrillic_candidates": 89,
+      "same_as_english_candidates": 73,
+      "differing_candidates": 16
     },
     {
       "module": "HMIPhoneEvoHigh",
       "nonempty_slots": 705,
-      "non_cyrillic_candidates": 75,
-      "same_as_english_candidates": 72,
-      "differing_candidates": 3
+      "non_cyrillic_candidates": 95,
+      "same_as_english_candidates": 81,
+      "differing_candidates": 14
     },
     {
       "module": "HMISWDLEvoHigh",
       "nonempty_slots": 668,
-      "non_cyrillic_candidates": 101,
-      "same_as_english_candidates": 99,
+      "non_cyrillic_candidates": 96,
+      "same_as_english_candidates": 94,
       "differing_candidates": 2
     },
     {
       "module": "HMISettingsEvoHigh",
       "nonempty_slots": 548,
-      "non_cyrillic_candidates": 257,
-      "same_as_english_candidates": 257,
-      "differing_candidates": 0
+      "non_cyrillic_candidates": 274,
+      "same_as_english_candidates": 256,
+      "differing_candidates": 18
     },
     {
       "module": "HMISpeechEvoHigh",
       "nonempty_slots": 3274,
-      "non_cyrillic_candidates": 3148,
-      "same_as_english_candidates": 2408,
-      "differing_candidates": 740
+      "non_cyrillic_candidates": 3274,
+      "same_as_english_candidates": 2742,
+      "differing_candidates": 532
     },
     {
       "module": "HMISystemEvoHigh",
       "nonempty_slots": 2031,
-      "non_cyrillic_candidates": 1429,
-      "same_as_english_candidates": 1178,
-      "differing_candidates": 251
+      "non_cyrillic_candidates": 1586,
+      "same_as_english_candidates": 1251,
+      "differing_candidates": 335
     },
     {
       "module": "HMITVEvoHigh",
       "nonempty_slots": 1126,
-      "non_cyrillic_candidates": 413,
+      "non_cyrillic_candidates": 412,
       "same_as_english_candidates": 378,
-      "differing_candidates": 35
+      "differing_candidates": 34
     },
     {
       "module": "HMITerminalModeEvoHigh",
@@ -206,23 +206,23 @@
     {
       "module": "HMITestSupportEvoHigh",
       "nonempty_slots": 9,
-      "non_cyrillic_candidates": 9,
-      "same_as_english_candidates": 9,
+      "non_cyrillic_candidates": 6,
+      "same_as_english_candidates": 6,
       "differing_candidates": 0
     },
     {
       "module": "HMIToneEvoHigh",
       "nonempty_slots": 220,
-      "non_cyrillic_candidates": 12,
+      "non_cyrillic_candidates": 10,
       "same_as_english_candidates": 8,
-      "differing_candidates": 4
+      "differing_candidates": 2
     },
     {
       "module": "HMITunerEvoHigh",
       "nonempty_slots": 467,
-      "non_cyrillic_candidates": 70,
+      "non_cyrillic_candidates": 76,
       "same_as_english_candidates": 69,
-      "differing_candidates": 1
+      "differing_candidates": 7
     },
     {
       "module": "HMIWirelessChargingEvoHigh",

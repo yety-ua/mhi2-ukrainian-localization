@@ -4,6 +4,13 @@
 
 ## Українська
 
+**Версії.** Посилання на завантаження нижче стосуються v1.1.2. Кандидат v1.1.3-rc.5 ще не перевірено в авто.
+У ньому CHECK звіряє 2D00 і 0x280 окремо. За розбіжності на штатному блоці припиніть встановлення.
+Для [Issue #2](https://github.com/yety-ua/mhi2-ukrainian-localization/issues/2) достатньо рядків з назвами цих записів і значеннями, без повного дампа.
+Захищена від запису SD може дати CHECK PASS, але без підтвердження наступного кроку GEM. Усуньте проблему з картою.
+RESTORE у RC повертає 2D00 і залишає 0x280 без змін. Попередження про 0x280 після RESTORE потребує окремої діагностики.
+Внутрішня копія від давньої інсталяції зберігає поведінку тієї версії.
+
 Ця інструкція — для тих, хто робить це **вперше** і не знайомий з M.I.B. Вона нічого не
 замінює в [README](../README.md): там коротко, тут — кожен крок із поясненням, що ви маєте
 побачити і що робити, якщо бачите інше.
@@ -250,9 +257,8 @@ Patch / Restore / SW Update. Потім скопіюйте створену те
    останнім і перевірить запис.
 6. Очікуваний результат: **`SUCCESS: INSTALL`** і код **`0`**. Тільки тоді переходьте до
    Етапу 7. Автоматичного перезавантаження **немає**.
-   Якщо після початку запису щось зламалося, скрипт **сам повертає оригінали**: побачите `ROLLED BACK`
-   (блок такий, як був, можна повторити). Лише якщо відкат теж не вдався, з'явиться «Changes may remain.
-   Do not reboot»: тоді запустіть пункт GEM тричі (RESTORE) або скористайтеся telnet/SSH.
+   Відкат підтверджено лише за повідомленням `ROLLED BACK`. За тайм-ауту запису, втрати живлення чи невдалого відкату
+   перевірте `PENDING`. Не перезавантажуйте MMI. Перед RESTORE переконайтеся, що попередня операція завершилася.
 
 Якщо між запусками MMI перезапускали або була помилка — відлік починається спочатку.
 
@@ -371,7 +377,7 @@ Patch / Restore / SW Update. Потім скопіюйте створену те
 Пункт GEM «встановити» (третій запуск) ставить український інтерфейс **разом з англійським голосом**:
 **не українські голос і розпізнавання**, а голосовий помічник (PTT) і підказки навігації англійською
 (жіночий голос) при українському інтерфейсі. Перевірено на одному авто (2026-11-06). Окремо нічого
-вибирати не треба; при помилці відкочується все. Якщо пакет v1.0.0 уже стоїть: зробіть `RESTORE`
+вибирати не треба; перевірте результат за журналом. Якщо пакет v1.0.0 уже стоїть: зробіть `RESTORE`
 і встановіть заново.
 
 </details>
@@ -452,10 +458,8 @@ SD1/
    «Українська» в налаштуваннях мови. Перевірте меню, введення, діагностику та холодний
    запуск без SD. Очікується робота без карти після інсталяції; на авто це ще не доведено.
 
-**Автоматичного перезавантаження немає.** Якщо помилка трапиться вже після початку запису, скрипт сам
-поверне збережені оригінали: на екрані буде `ROLLED BACK`, і інсталяцію можна повторити. Лише якщо
-відкат теж не вдався, лишається `PENDING` і напис «Do not reboot»: тоді запустіть пункт GEM тричі
-(RESTORE) або скористайтеся telnet/SSH. За будь-якої помилки дивіться
+**Автоматичного перезавантаження немає.** У разі помилки інсталятор намагається повернути оригінали.
+Якщо запис завис, спочатку перевірте, що він зупинився. За будь-якої помилки дивіться
 `mod/uk-localization/logs/run-*.log`. Якщо залишився `PENDING`, ресурси могли бути частково
 змінені: не перезавантажуйте голову до відновлення. Запис упорядкований і журналюється,
 але не є атомарною транзакцією при втраті живлення.
@@ -474,7 +478,7 @@ SD1/
 | --- | --- |
 | `CHECK` | Перевірка без зміни ресурсів/параметризації |
 | `INSTALL` | Лише український інтерфейс і клавіатура, без голосу (через ACTION.txt). Пункт GEM «встановити» ставить інтерфейс з голосом |
-| `INSTALL_WITH_VOICE` | Інтерфейс і англійський голос (помічник і підказки навігації) за один запуск; при помилці відкочується все. Те саме робить пункт GEM «встановити» |
+| `INSTALL_WITH_VOICE` | Інтерфейс і англійський голос (помічник і підказки навігації) за один запуск; перевірте результат за журналом. Те саме робить пункт GEM «встановити» |
 | `VOICE_INSTALL` | Додати лише англійський голос до вже встановленого інтерфейсу (для просунутих) |
 | `VOICE_RESTORE` | Прибрати лише керований голосовий hook |
 | `RESTORE` | Відновити оригінальні ресурси та датасети |
@@ -488,7 +492,7 @@ reboot. Перемикати мову не обов'язково. Це не ук
 запустіть той самий пункт GEM **тричі**: перший покаже стан і запропонує відновлення,
 другий — чеклист, третій виконає `RESTORE`. Або запишіть `RESTORE` у ACTION.txt і запустіть
 пункт один раз. Пакет відновлює
-оригінальні ZIP/config/LUT, `2D00/0x280`, прибирає лише свої початково відсутні
+оригінальні ZIP/config/LUT, `2D00`, прибирає лише свої початково відсутні
 hooks/прапорець і перевіряє запис. Бекапи та логи зберігаються; після відновлення
 можна повторити інсталяцію з тією самою базою.
 
@@ -508,6 +512,12 @@ recovery голови, яка взагалі не може завантажит�
 
 
 ## English
+
+**Versions.** Download examples refer to v1.1.2. Candidate v1.1.3-rc.5 awaits vehicle testing.
+It compares 2D00 and 0x280 separately. Stop on a stock mismatch. For [issue #2](https://github.com/yety-ua/mhi2-ukrainian-localization/issues/2)
+share only the differing record lines, without a full dump. CHECK may pass on a read-only SD but GEM confirmation will remain disabled.
+Fix card access first. RC RESTORE restores 2D00 and leaves 0x280 untouched. Investigate any remaining 0x280 warning separately.
+An internal recovery copy from a previous installation retains the older behavior.
 
 This guide is for people installing **for the first time** who do not know M.I.B. The
 [README](../README.md) stays the short reference; this explains each step, what you should
@@ -693,9 +703,7 @@ No laptop and no file editing: the action is chosen by **running the same GEM it
 4. While it runs: do not remove the card, press Back, run other M.I.B. operations or switch
    ignition off.
 5. Expect **`SUCCESS: INSTALL`** and exit code **`0`**. There is **no automatic reboot**.
-   If something breaks after writing has begun, the script **puts the originals back by itself**: you see
-   `ROLLED BACK` (the unit is as it was; you can retry). Only if the rollback fails too do you get
-   “Changes may remain. Do not reboot”: then run the GEM item three times (RESTORE) or use telnet/SSH.
+   Only `ROLLED BACK` confirms rollback. After a timeout, verify that the earlier operation has stopped before recovery.
 6. **If the install was interrupted (`PENDING` state / `Interrupted operation recorded`), do not
    reboot.** Go to the troubleshooting section and run `RESTORE`.
 
@@ -855,10 +863,8 @@ Material from the previous README: card preparation, check/install, `ACTION.txt`
    under Settings > Language. Check menus/input/diagnostics and a cold boot without SD.
    Operation without SD is intended after installation but remains a vehicle test.
 
-There is **no automatic reboot**. If an error occurs after writing has begun, the script puts the saved
-originals back by itself: the screen shows `ROLLED BACK` and the install can be repeated. Only if the
-rollback fails too does `PENDING` remain with a “Do not reboot” message: then run the GEM item three
-times (RESTORE) or use telnet/SSH. For errors, inspect `mod/uk-localization/logs/run-*.log`.
+There is **no automatic reboot**. The installer attempts rollback on errors.
+After a write timeout confirm that the writer has stopped before recovery. For errors, inspect `mod/uk-localization/logs/run-*.log`.
 PENDING indicates an interrupted operation: do not reboot until restoration has been
 checked. Writes are ordered/journalled, not a power-loss-atomic transaction. The outer
 M.I.B. “execution finished” (V3.7.1: “it is all done!”) message is unconditional; use this package's SUCCESS/ERROR
@@ -869,7 +875,7 @@ For help, send a photo of the screen, `mod/uk-localization/logs/run-*.log` and
 #### English voice fallback
 
 Usually ACTION.txt needs no editing: CHECK, INSTALL and RESTORE are chosen by running the GEM
-item repeatedly, and the GEM INSTALL already includes the English voice (the same as `INSTALL_WITH_VOICE`; a failure rolls back everything). The file is for UI-only `INSTALL`, `VOICE_*` and as a fallback (a word other than CHECK runs at once).
+item repeatedly, and the GEM INSTALL already includes the English voice (the same as `INSTALL_WITH_VOICE`). The file is for UI-only `INSTALL`, `VOICE_*` and as a fallback (a word other than CHECK runs at once).
 
 To install only the UI without the voice, set ACTION.txt to `INSTALL`; to add the voice to an installed UI later, set it to `VOICE_INSTALL`, then run the GEM item.
 After success, reboot manually (switching the language is not required). English
@@ -882,7 +888,7 @@ When the package is installed (or an install was interrupted, or files drifted f
 package), run the same GEM item **three times**: the first shows the state and offers
 restoration, the second shows a checklist, the third performs `RESTORE`. Or set ACTION.txt to
 `RESTORE` and run the item once. It restores baseline
-ZIP/config/LUT and 2D00/0x280, removes only its originally absent hooks/flag, checks
+ZIP/config/LUT and 2D00, removes only its originally absent hooks/flag, checks
 read-back and keeps backups/logs. Reinstallation retains the original baseline.
 
 If HMI/GEM cannot start, use the previously verified telnet connection to **MMX**:

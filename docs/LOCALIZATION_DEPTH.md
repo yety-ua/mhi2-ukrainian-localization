@@ -7,13 +7,13 @@
 Він не обмежується перекладом головного меню. Водночас структурне покриття не означає
 100% редакційної завершеності або перевірку кожного доступного екрана.
 
-Аудит 20.10.2026 перевіряє **саме релізний ZIP**, SHA-256
-`995440ea06cec135a37f53a4ac8fdff279b6e6d0d289e4d056738612fd4710b3`.
+Аудит 18.12.2026 перевіряє **`payload/lang_data.zip`**, SHA-256
+`c640f47ee75cde8c3b99551e6d69ecbd5af62fd83c5313f90383d318ec92d528`.
 Машинний звіт: [resource-audit.json](resource-audit.json).
 
 | Частина | Реалізовано | Що ще треба підтвердити |
 | --- | --- | --- |
-| Таблиці HMI | 22 модулі, 15 400 штатних непорожніх слотів + назва мови; 442 ZIP-записи, 418 таблиць; CRC/shape/flags/placeholders/round-trip проходять | Значення кожного перекладу, видимість і довгі написи на всіх екранах |
+| Таблиці HMI | 22 модулі, 15 400 штатних непорожніх слотів + 3 назви мов; 442 ZIP-записи, 418 таблиць; CRC/shape/flags/placeholders/round-trip проходять | Значення кожного перекладу, видимість і довгі написи на всіх екранах |
 | Вибір мови | uk_UA, назва, прапорець, builtin config, 2D00 | Реальний запис і збереження після холодного запуску |
 | Меню A4 | Штатні K3346 EvoHigh ресурси/ID; українське меню видно в емуляторі | Кожен пункт із реальною комплектацією |
 | Клавіатура | Кирилиця за замовчуванням для uk_UA; 33 літери, Ґ Є І Ї, без Ё Ъ Ы Э; зміни в production lang_uk_hook.jar | Сама смуга, вибір символів і пошук на автомобілі |
@@ -26,10 +26,16 @@
 | Virtual Cockpit | HMI просить мову 43; AU491/0379 та AU736/0378/0416 мають мовну карту й українські ресурси | AU491/0313 та AU736/0310 відхиляють BAP43. Фізичний показ, H15/компас, Q7/TPMS та update eligibility перевіряються окремо |
 | SD-інсталятор | Перевірка точної цілі, baseline, CRC, hashes, read-back, SD/internal backup, recovery, journal | Справжній QNX/M.I.B./GEM, встановлення, відкат і робота без SD |
 
+### Перевірка 117 позицій у v1.1.3-rc.2
+
+У 14 підписах виправлено український текст, у 93 голосових репліках і прикладах команд відновлено відповідник en_GB тієї самої позиції. Збережено 10 усталених назв, зокрема SMS та Audi Heartbeat. У меню вибраного позиція 1752 позначає активне джерело медіа. Видимість окремих підписів залежить від комплектації.
+
+У v1.1.3-rc.5 на шкалі «Об’ємний звук» обидва підписи «вимк.» і «макс» мають відступи від країв.
+
 ### Що означають залишкові кандидати
 
-Після правок Connectivity і редакційних правок 20.10.2026 лишилося **6085 слотів без кирилиці**:
-5022 дорівнюють англійському оригіналу, 1063 відрізняються. Це **не** 6085 пропущених перекладів:
+В архіві станом на 18.12.2026 є **6466 слотів без кирилиці**:
+5463 дорівнюють англійському оригіналу, 1003 відрізняються. Це **не** 6466 пропущених перекладів:
 сюди входять Bluetooth/CarPlay/Audi, числа, URL, географічні приклади, імена, діагностика
 та підтримувані англійські команди голосової системи. Сам en_GB місцями містить німецьку,
 тому рівність з en_GB теж не є доказом допустимості залишкового тексту.
@@ -61,14 +67,18 @@ Messaging, Online, Tuner/TV, а також діагностичних і рег�
 Детальна матриця VC та джерела / Detailed VC matrix and sources:
 [VC_COMPATIBILITY.md](VC_COMPATIBILITY.md).
 
+In v1.1.3-rc.2, the review of 117 entries changed 14 UI labels and restored the same-slot en_GB text for 93 voice examples and prompts. Ten brand names and abbreviations remained unchanged. Screen availability depends on vehicle equipment.
+
+In v1.1.3-rc.5 both surround dial labels “вимк.” and “макс” have extra space at the edges.
+
 The localization integrates Ukrainian broadly across **all 22 A4 K3346 modules**,
 language selection, the alphabet band, builtin/diagnostic configuration and the
 cluster language request. It is not just a main-menu translation.
 
-The released archive contains 15,400 nonempty target counterpart slots and one
-additional language-name slot, 442 entries and 418 parsed string tables. CRC,
+The released archive contains 15,400 nonempty target counterpart slots and three
+additional language-name slots, 442 entries and 418 parsed string tables. CRC,
 round-trip, target slot/flag/empty structure, formatting and placeholders pass.
-Stock languages remain unchanged except the intended appended language name.
+Stock languages remain unchanged except the intended appended language names.
 This does not establish semantic correctness or visual fit on every screen.
 
 The production hook includes `I18NTarget`, `LanguageHandler`, the language-menu
@@ -92,8 +102,8 @@ The SD package never flashes the Virtual Cockpit.
 
 After the nine Connectivity fixes and the 2026-10-20 editorial review (95 terminology
 slots, 174 translated slots in Navi/Media/Tuner/Online/Messaging/Phone/Settings, 22 menu-wording slots, 28 "вказати" spelling slots, 33 "Enter Address" slots and 240 visible German/English labels 189 slots with abbreviations expanded to full words (891 slots in total against the previous release); German
-voice examples replaced by the stock English text), **6085 non-Cyrillic slots remain as
-candidates**, 5022 equal to English and 1063 different. 69 terminology slots, notably the
+voice examples replaced by the stock English text), the December 18 audit found **6466 non-Cyrillic slots as
+candidates**, 5463 equal to English and 1003 different. 69 terminology slots, notably the
 12-character "Повідомлення" for "Note" against a slot limit of 10-11 characters, were checked
 by character count only; in the emulator the title "Audi smartphone interface: Повідомле…"
 is truncated. These counts include product names, numbers,

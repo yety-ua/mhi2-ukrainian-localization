@@ -56,19 +56,21 @@ def audit():
         expected = set(stock.namelist()) | {'resources/' + m + '/strings_uk_UA.data' for m in modules}
         if set(released.namelist()) != expected:
             raise ValueError('Unexpected entry set')
-        changed_stock = []
+        settings = {name for name in stock.namelist()
+                    if name.startswith('resources/HMISettingsEvoHigh/strings_') and name.endswith('.data')}
+        changed_stock = set()
         for name in stock.namelist():
             if stock.read(name) == released.read(name):
                 continue
+            if name not in settings:
+                raise ValueError('Unexpected stock change: ' + name)
             a, af = unpack(stock.read(name))
             b, bf = unpack(released.read(name))
-            # Appended language-name slots: Українська (1490), then British and American English (1491, 1492).
-            loc = name.rsplit('strings_', 1)[1][:-5]
-            names = ('Британська англійська', 'Американська англійська') if loc == 'uk_UA' else ('English (UK)', 'English (US)')
-            if (not name.startswith('resources/HMISettingsEvoHigh/strings_') or len(b) != len(a) + 3
-                    or b[:-3] != a or (bf[:-3] if bf else None) != af or tuple(b[-3:]) != ('Українська',) + names):
-                raise ValueError('Unexpected stock change: ' + name)
-            changed_stock.append(name)
+            if b != a + ['Українська', 'English (UK)', 'English (US)'] or bf != af + [1, 1, 1]:
+                raise ValueError('Unexpected stock language names or flags: ' + name)
+            changed_stock.add(name)
+        if not settings or changed_stock != settings:
+            raise ValueError('Missing appended language names in stock Settings')
         tables = 0
         for name in released.namelist():
             if name.endswith('.data'):
@@ -83,6 +85,9 @@ def audit():
             en, flags = unpack(stock.read(f'resources/{module}/strings_en_GB.data'))
             uk, uf = unpack(released.read(f'resources/{module}/strings_uk_UA.data'))
             if module == 'HMISettingsEvoHigh':
+                names = ['Українська', 'Британська англійська', 'Американська англійська']
+                if uk[-3:] != names or not uf or uf[-3:] != [1, 1, 1]:
+                    raise ValueError('Unexpected Ukrainian language names or flags')
                 uk = uk[:-3]
                 uf = uf[:-3] if uf else None
             if len(uk) != len(en) or uf != flags or list(map(bool, uk)) != list(map(bool, en)):
@@ -92,7 +97,7 @@ def audit():
             for slot, (source, target) in enumerate(zip(en, uk)):
                 if not source:
                     continue
-                for pattern in [r'<[^>]+>', r'%\d']:
+                for pattern in [r'<[^>]+>', r'%\d+']:
                     if sorted(re.findall(pattern, source)) != sorted(re.findall(pattern, target)):
                         raise ValueError(f'Markup/placeholder mismatch: {module}/{slot}')
                 if '|' in target and '|' not in source:

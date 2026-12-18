@@ -97,6 +97,7 @@ class SdInstallerTests(unittest.TestCase):
                                       ('/net/rcc/dev/shmem', str(self.busy)), 
                                       ('/eso/bin/dumb_persistence_writer', str(self.bin / 'writer')),
                                       ('/ifs/lsd.jxe', str(self.root / 'lsd.jxe'))]:
+                    self.assertIn(before, text)
                     text = text.replace(before, after)
                 text = text.replace('PATH=/proc/boot:', f'PATH={self.bin}:/proc/boot:')
                 assert str(self.root) + '/no-such-dir' in text, 'RUNTIME_DIRS substitution did not apply'
@@ -133,6 +134,9 @@ elif fmt == 'rows16':
         print(f'0x{0x3a0 + i:08x}  ' + ' '.join(hexes[i:i+16]))
 PY
 ''')
+        # Keep real timeout/heartbeat intervals, poll the short-lived host stubs more often.
+        self.tool(self.bin / 'sleep', '#!/bin/sh\ncase "$1" in .2) set -- 0.025 ;; esac\nexec /bin/sleep "$@"\n')
+        self.tool(self.bin / 'sync', '#!/bin/sh\nexit 0\n')
         self.tool(self.bin / 'mkdir', '#!/bin/sh\nfor a in "$@"; do case "$a" in "$TEST_ROOT"/uk-localization.*) echo "mkdir: $a: Operation not supported" >&2; exit 1 ;; esac; done\nexec /bin/mkdir "$@"\n')
         self.tool(self.bin / 'cp', '#!/bin/sh\nfor a in "$@"; do case "$a" in *"${TEST_CP_FAIL_ONCE:-@@none@@}") if [ ! -e "$TEST_ROOT/cp_failed" ]; then : > "$TEST_ROOT/cp_failed"; echo "cp: $a: I/O error" >&2; exit 1; fi ;; esac; case "$a" in */recovery/tools/*) [ -z "${TEST_FAIL_TOOL_COPY:-}" ] || { echo "cp: $a: No space left on device" >&2; exit 1; } ;; esac; done\nexec /bin/cp "$@"\n')
         self.tool(self.bin / 'mount', '#!/bin/sh\necho "$*" >> "$TEST_ROOT/mounts"\ncase "$2" in "$TEST_ROOT/sd") [ -n "${TEST_SD_STAYS_RO:-}" ] || chmod -R u+w "$2" ;; "$TEST_ROOT/app") [ "$1" != -uw ] || chmod -R u+w "$2" ;; esac\n[ -z "${TEST_FAIL_MOUNT:-}" ]\n')
@@ -174,8 +178,8 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
                        (p.relative_to(self.package).parts[0] in ['scripts', 'stock', 'target', 'payload'] or p.name == 'HMI.sha1'))
         (self.package / 'SHA1SUMS').write_text(''.join(f'{hashlib.sha1(p.read_bytes()).hexdigest()}  {p.relative_to(self.package)}\n' for p in files))
 
-    def run_action(self, action, package=None, **env):
-        package = package or self.package
+    def run_action(self, action, **env):
+        package = self.package
         (package / 'ACTION.txt').write_text(action + '\n')
         self.result = subprocess.run([SHELL, str(package / 'scripts/localization.sh')],
                                      env={**os.environ, 'TEST_ROOT': str(self.root), **env}, text=True, capture_output=True)
@@ -250,6 +254,91 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
         self.success(self.run_action('INSTALL'))
         self.assertEqual((self.state / 'baseline/lang_data.zip').read_bytes(), baseline)
 
+    def test_release_packs_only_committed_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            def git(*args):
+                subprocess.run(['git', '-C', tmp, '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
+                               check=True, capture_output=True)
+            for name in ['README.md', 'docs/GUIDE.md', 'sd-card/mod/custom.sh']:
+                (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                (repo / name).write_text(name)
+            git('init', '-q')
+            git('add', '.')
+            git('commit', '-q', '-m', 'base')
+            (repo / 'docs/DRAFT.md').write_text('private draft')
+            (repo / 'docs/.DS_Store').write_bytes(b'finder')
+            self.assertEqual(builder.release_files(repo), ['README.md', 'docs/GUIDE.md', 'sd-card/mod/custom.sh'])
+            (repo / 'docs/GUIDE.md').write_text('edited, not committed')
+            git('add', 'docs/DRAFT.md')
+            self.assertNotIn('docs/DRAFT.md', builder.release_files(repo, preview=True))
+            with self.assertRaisesRegex(ValueError, 'Uncommitted changes'):
+                builder.release_files(repo)
+
+    @staticmethod
+    def us_defaults():
+        import binascii
+        body = b'en_US\0' * 3 + b'C1'
+        return (body + binascii.crc_hqx(body, 0xffff).to_bytes(2, 'big')).hex().upper()
+
+    def test_differing_datasets_are_reported_without_writing(self):
+        us = self.us_defaults()
+        (self.store / '3221422085').write_text(us + '\n')
+        for action in ['CHECK', 'INSTALL']:
+            result = self.run_action(action)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('0x280 (default languages, key 3221422085) differs; current: ' + us, result.stdout)
+            self.assertNotIn('2D00 (visible languages', result.stdout)
+        self.assertFalse(self.state.exists())
+        self.assertFalse((self.root / 'writes').exists())
+
+    def test_issue_2_visible_languages_block_all_install_paths(self):
+        (self.store / '3221422086').write_bytes(self.sources['target/2d00.uk.hex'])
+        for action in ('CHECK', 'INSTALL_WITH_VOICE'):
+            result = self.run_action(action)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('2D00 (visible languages', result.stdout)
+            self.assertNotIn('0x280 (default languages', result.stdout)
+            self.assertIsNone(self.arm())
+        self.assertFalse((self.root / 'writes').exists())
+        self.assertFalse(self.state.exists())
+
+    def test_recovery_preserves_defaults_and_handles_invalid_pending_records(self):
+        self.success(self.run_action('INSTALL'))
+        (self.state / 'PENDING').write_text('INSTALL\n')
+        for key in ('3221422085', '3221422086'):
+            (self.store / key).write_text('invalid')
+        for step in (1, 2):
+            result = self.press()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(self.arm(), f'RESTORE {step}')
+            self.assertNotIn('Persistence values read and CRC-checked', result.stdout)
+        self.success(self.press())
+        self.assert_back_to_stock()
+        self.assertEqual((self.store / '3221422085').read_text(), 'invalid')
+        self.assertEqual((self.root / 'writes').read_text().splitlines(), ['3221422086'] * 2)
+
+    def test_unrecognized_identity_suffixes_are_refused(self):
+        persist = self.root / 'persist/SWDL'
+        persist.mkdir(parents=True)
+        for train, mu in [('K33460', '1438'), ('K3344', '14380')]:
+            (persist / 'CachedTrain.txt').write_text('MHI2_ER_AUG22_' + train + '\n')
+            (persist / 'CachedMuVersion.txt').write_text(mu + '\n')
+            self.assertNotEqual(self.press().returncode, 0)
+            self.assertIsNone(self.arm())
+
+    def test_changed_defaults_block_voice_but_restore_preserves_them(self):
+        self.success(self.run_action('INSTALL'))
+        data = self.us_defaults()
+        defaults = self.store / '3221422085'
+        defaults.write_text(data)
+        for action in ['CHECK', 'VOICE_INSTALL']:
+            self.assertNotEqual(self.run_action(action).returncode, 0)
+            self.assertIsNone(self.arm())
+        self.success(self.run_action('RESTORE'))
+        self.assertEqual(defaults.read_text(), data)
+        self.assertNotIn('NEXT: restart', self.result.stdout)
+
     def test_corrupt_payload_unknown_baseline_and_low_space_do_not_write(self):
         (self.package / 'payload/lang_uk_hook.jar').write_bytes(b'corrupt')
         self.assertNotEqual(self.run_action('INSTALL').returncode, 0)
@@ -273,7 +362,19 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
         self.success(self.run_action('INSTALL'))
         recovery = self.state / 'recovery'
         self.sd.rename(self.root / 'removed-sd')
-        self.success(self.run_action('RESTORE', package=recovery))
+        subprocess.run(['chmod', '-R', 'a-w', str(self.state)], check=True)
+        self.addCleanup(subprocess.run, ['chmod', '-R', 'u+w', str(self.state)])
+        def recovery_run(*args):
+            return subprocess.run([SHELL, str(recovery / 'scripts/localization.sh'), *args],
+                                  env={**os.environ, 'TEST_ROOT': str(self.root)}, text=True, capture_output=True)
+        before = (self.root / 'mounts').read_text()
+        self.assertNotEqual(recovery_run().returncode, 0)
+        self.assertNotEqual(recovery_run('INSTALL').returncode, 0)
+        self.success(recovery_run('CHECK'))
+        self.assertNotIn(f'-uw {self.app}', (self.root / 'mounts').read_text()[len(before):])
+        self.success(recovery_run('RESTORE'))
+        self.assertEqual((recovery / 'ACTION.txt').read_text(), 'CHECK\n')
+        self.assert_back_to_stock()
         self.assertFalse((self.lsd / 'jars/lang_uk_hook.jar').exists())
 
     def test_unmanaged_hooks_busy_operation_and_bad_crc_block_install(self):
@@ -389,6 +490,7 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
         self.addCleanup(lambda: os.system(f'chmod -R u+w "{self.sd}"'))
         result = self.run_action('CHECK', TEST_SD_STAYS_RO='1')
         self.success(result)
+        self.assertIsNone(self.arm())
         self.assertIn('WARNING: the SD card cannot be written', result.stdout)
         self.assertIn('CHECK PASS', result.stdout)
         self.assertTrue((self.root / 'uk-localization.log').exists())
@@ -475,6 +577,7 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
         self.assertIn('did not finish within 2s', result.stdout)
         self.assertIn('Do not reboot', result.stdout)
         self.assertTrue((self.state / 'PENDING').exists())
+        self.assertEqual((self.root / 'mounts').read_text().splitlines()[-1], f'-ur {self.app}')
         self.success(self.run_action('RESTORE'))
         self.assertFalse((self.state / 'PENDING').exists())
 
@@ -486,7 +589,7 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
         self.assertFalse((self.lsd / 'jars/lang_uk_hook.jar').exists())
         self.assertFalse((self.lsd / 'images/HMISettingsEvoHigh/1100076.png').exists())
         self.assertEqual((self.store / '3221422086').read_text().strip().upper(),
-                         (self.package / 'target/2d00.original.hex').read_text().strip().upper())
+                         self.sources['target/2d00.original.hex'].decode('ascii').strip().upper())
         self.assertFalse((self.state / 'PENDING').exists())
         self.assertTrue((self.state / 'RESTORED').exists())
         self.assertFalse((self.state / 'INSTALLED').exists())
@@ -515,6 +618,7 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
         self.assertIn('Changes may remain', result.stdout)
         self.assertNotIn('ROLLED BACK', result.stdout)
         self.assertTrue((self.state / 'PENDING').exists())
+        self.assertEqual((self.root / 'mounts').read_text().splitlines()[-1], f'-ur {self.app}')
         self.success(self.run_action('RESTORE'))
         self.assert_back_to_stock()
 
@@ -522,6 +626,7 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
         self.success(self.run_action('INSTALL'))
         result = self.run_action('VOICE_INSTALL', TEST_CP_FAIL_ONCE='lang_uk_voice.jar.uk-new')
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Ukrainian UI remains installed', result.stdout)
         self.assertIn('ROLLED BACK', result.stdout)
         self.assertFalse((self.lsd / 'jars/lang_uk_voice.jar').exists())
         self.assertTrue((self.lsd / 'jars/lang_uk_hook.jar').exists())
@@ -655,6 +760,14 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
         self.assertIn('SUCCESS: RESTORE', self.result.stdout)
         self.assertFalse((self.state / 'PENDING').exists())
         self.assertEqual((self.lsd / 'jars/lang_data.zip').read_bytes(), self.sources['stock/lang_data.zip'])
+
+    def test_voice_drift_offers_restore_even_below_install_space_limit(self):
+        self.success(self.run_action('INSTALL_WITH_VOICE'))
+        (self.lsd / 'jars/lang_uk_voice.jar').write_bytes(b'different')
+        result = self.press(TEST_SPACE='35000')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.arm(), 'RESTORE 1')
+        self.assertNotIn('CHECK PASS', result.stdout)
 
     def test_menu_offers_restore_when_installed_files_differ(self):
         self.success(self.run_action('INSTALL'))

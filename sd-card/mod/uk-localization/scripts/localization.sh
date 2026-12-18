@@ -55,10 +55,21 @@ if [ -d "$PACKAGE/tools" ]; then
 fi
 KEY=3221422086
 KEY280=3221422085
+APP_RW=0
+close_app() {
+    [ "$APP_RW" = 1 ] || return 0
+    mount -ur "$APP" 2>/dev/null || {
+        echo "ERROR: Cannot return /mnt/app to read-only. Check mount before rebooting."
+        return 1
+    }
+    APP_RW=0
+}
 MUTATING=0
+ROLLBACK_BLOCKED=0
 MENU=0
 KEEP_ARM=0
 STATE_NEW=0
+SD_LOG=0
 LOG=/dev/null
 
 say() { echo "$*"; echo "$*" >> "$LOG"; }
@@ -78,14 +89,24 @@ run_timed() {
     RT_OUT=$3
     shift 3
     "$@" < /dev/null > "$RT_OUT" 2>&1 &
-    RT_PID=$!
+    wait_progress "$!"
+}
+wait_progress() {
+    RT_PID=$1
     RT_START=$SECONDS
     RT_LAST=$SECONDS
     while kill -0 "$RT_PID" 2>/dev/null; do
         sleep .2
         if [ $((SECONDS - RT_START)) -ge "$RT_LIMIT" ] && kill -0 "$RT_PID" 2>/dev/null; then
             kill "$RT_PID" 2>/dev/null
-            progress "ERROR: $RT_LABEL did not finish within ${RT_LIMIT}s; it was stopped."
+            progress "ERROR: $RT_LABEL did not finish within ${RT_LIMIT}s; termination requested."
+            if [ "${2:-}" = pipe ]; then
+                progress "  partial output: $(head -3 "$RT_OUT" 2>/dev/null | tr '\n' '|')"
+            elif [ "$MUTATING" = 1 ]; then
+                # A writer may still be running. Never race it with rollback.
+                ROLLBACK_BLOCKED=1
+                progress "Confirm the timed-out operation has stopped before RESTORE."
+            fi
             return 1
         fi
         if [ $((SECONDS - RT_LAST)) -ge 5 ]; then
@@ -104,20 +125,18 @@ die() {
         say 'The unfinished package folder on the unit was removed; nothing else was changed.'
     fi
     if [ "$MUTATING" = 1 ]; then
-        if [ -f "$READER_TMP.rb" ] && [ "$(cat "$READER_TMP.rb")" = done ]; then
-            say 'ROLLED BACK: the unit is back to its original language files and datasets; nothing is installed.'
-            exit 1
-        fi
         case $ACTION in
             INSTALL|VOICE_INSTALL)
-                if [ ! -e "$READER_TMP.rb" ]; then
-                    { echo started > "$READER_TMP.rb"; } 2>/dev/null
+                if [ "$ROLLBACK_BLOCKED" = 0 ]; then
+                    ROLLBACK_BLOCKED=1
                     say 'The install stopped part-way: rolling back to the saved originals. Do not press Back or remove the SD card...'
                     if rollback_install; then
-                        { echo done > "$READER_TMP.rb"; } 2>/dev/null
                         MUTATING=0
-                        say 'ROLLED BACK: the unit is back to its original language files and datasets; nothing is installed.'
-                        say 'Fix the reason above and try again. Restarting the MMI is not required.'
+                        if [ "$ACTION" = VOICE_INSTALL ]; then
+                            say 'ROLLED BACK: voice hook removed. Ukrainian UI remains installed.'
+                        else
+                            say 'ROLLED BACK: original language files and visible languages restored.'
+                        fi
                         exit 1
                     fi
                 fi ;;
@@ -204,23 +223,7 @@ run_timed_pipe() {
     else
         { "$@" 2>&1 < /dev/null | cat > "$RT_OUT"; } &
     fi
-    RT_PID=$!
-    RT_START=$SECONDS
-    RT_LAST=$SECONDS
-    while kill -0 "$RT_PID" 2>/dev/null; do
-        sleep .2
-        if [ $((SECONDS - RT_START)) -ge "$RT_LIMIT" ] && kill -0 "$RT_PID" 2>/dev/null; then
-            kill "$RT_PID" 2>/dev/null
-            progress "  $RT_LABEL did not finish within ${RT_LIMIT}s (stdin $RT_STDIN); it was stopped."
-            progress "  partial output: $(head -3 "$RT_OUT" 2>/dev/null | tr '\n' '|')"
-            return 1
-        fi
-        if [ $((SECONDS - RT_LAST)) -ge 5 ]; then
-            RT_LAST=$SECONDS
-            progress "  [${SECONDS}s] $RT_LABEL: still working..."
-        fi
-    done
-    wait "$RT_PID"
+    wait_progress "$!" pipe
 }
 # sync_progress: `sync` can take a while on flash; show that it is alive and give up after a long time.
 sync_progress() { run_timed "writing to flash (sync)" "${UK_SYNC_LIMIT:-300}" "$READER_TMP.sync" sync; }
@@ -263,8 +266,8 @@ activate() {
     equal "$1" "$2" || die "Active file verification failed: $2"
 }
 blob() {
-    run_timed "persistence read $1" "${UK_PROBE_LIMIT:-60}" "$READER_TMP" "$READER" 0 "$1" || die "Cannot read persistence key $1"
-    "$AWK" -v bytes="$2" -f "$PACKAGE/scripts/blob.awk" "$READER_TMP" || die "Ambiguous or invalid CRC for key $1"
+    run_timed "persistence read $1" "${UK_PROBE_LIMIT:-60}" "$READER_TMP" "$READER" 0 "$1" || return 1
+    "$AWK" -v bytes="$2" -f "$PACKAGE/scripts/blob.awk" "$READER_TMP"
 }
 write_blob() {
     VALUE=$(cat "$2") || die "Cannot read $2"
@@ -298,6 +301,21 @@ verify_stock() {
     equal "$LSD/lang_hmi_builtin.config" "$PACKAGE/stock/lang_hmi_builtin.config" || die 'Builtin config is not stock'
     equal "$LSD/language_lut_hmi.txt" "$PACKAGE/stock/language_lut_hmi.txt" || die 'Language LUT is not stock'
     equal "$LSD/images/HMISettingsEvoHigh/1100066.png" "$PACKAGE/stock/1100066.png" || die 'Flag 1100066.png is not the reviewed stock file'
+}
+baseline_differs() {
+    [ "$CURRENT" = "$ORIGINAL" ] || say "  2D00 (visible languages, key $KEY) differs; current: $CURRENT"
+    [ "$CURRENT280" = "$ORIGINAL280" ] || say "  0x280 (default languages, key $KEY280) differs; current: $CURRENT280 expected: $ORIGINAL280"
+    die "$1"
+}
+
+verify_install_source() {
+    require_space
+    verify_stock
+    [ "$CURRENT" = "$ORIGINAL" ] && [ "$CURRENT280" = "$ORIGINAL280" ] ||
+        baseline_differs 'Datasets differ from reviewed originals. Do not force INSTALL. See issue #2.'
+    for FILE in "$LSD/jars/lang_uk_hook.jar" "$LSD/jars/lang_uk_voice.jar" "$LSD/images/HMISettingsEvoHigh/1100076.png"; do
+        [ ! -e "$FILE" ] && [ ! -L "$FILE" ] || die "Existing unmanaged localization file: $FILE"
+    done
 }
 verify_ui() {
     equal "$LSD/jars/lang_data.zip" "$PACKAGE/payload/lang_data.zip" || die 'Installed language ZIP differs'
@@ -349,7 +367,7 @@ restore_baseline() {
     # A baseline made by an older package has no copy of this file; the live one was not touched then (verified below).
     if [ -f "$BACKUP/1100066.png" ]; then activate "$BACKUP/1100066.png" "$LSD/images/HMISettingsEvoHigh/1100066.png"; fi
     write_blob "$KEY" "$BACKUP/2d00.hex" 389
-    write_blob "$KEY280" "$BACKUP/280.hex" 22
+    # 0x280 is a compatibility check only. INSTALL never owns default languages.
     tick "Verifying the restored originals..."
     verify_stock
     rm -f "$STATE/INSTALLED" || die 'Cannot clear installation marker'
@@ -361,9 +379,15 @@ rollback_install() {
         INSTALL) restore_baseline ;;
         VOICE_INSTALL) rm -f "$LSD/jars/lang_uk_voice.jar" "$LSD/jars/lang_uk_voice.jar.uk-new" || return 1 ;;
     esac
-    rm -f "$STATE/PENDING" || return 1
     sync_progress || return 1
-    return 0
+    finish_journal
+}
+finish_journal() {
+    rm "$STATE/PENDING" || return 1
+    sync_progress && return 0
+    # A failed final sync must not hide the need for recovery.
+    echo "$ACTION" > "$STATE/PENDING" || say 'ERROR: Cannot recreate pending journal'
+    return 1
 }
 prepare_backup() {
     [ ! -e "$STATE" ] || die 'Existing package state: use CHECK or RESTORE; do not overwrite it'
@@ -426,26 +450,23 @@ done
 [ -x /eso/bin/dumb_persistence_writer ] || { echo 'ERROR: Persistence writer is missing.'; exit 1; }
 # The SD is mounted read-only by default; logs, ACTION.txt and the SD baseline need it writable.
 mount -uw "$MIB" 2>/dev/null
-# The internal recovery copy logs under /mnt/app, which is read-only until remounted.
-case $PACKAGE in
-    "$APP"/*) [ "${1:-}" = CHECK ] || mount -uw "$APP" 2>/dev/null ;;
-esac
+# Internal recovery uses RAM for logging, without opening the app partition.
 [ ! -L "$PACKAGE/logs" ] || exit 1
 # A log on the SD is a convenience, not a requirement: if the card cannot be written, log in RAM and go on.
 LOG=
-if mkdir -p "$PACKAGE/logs" 2>/dev/null; then
+if [ "$PACKAGE" != "$RECOVERY" ] && mkdir -p "$PACKAGE/logs" 2>/dev/null; then
     LOG_CANDIDATE=$PACKAGE/logs/run-$$.log
     INDEX=0
     while [ -e "$LOG_CANDIDATE" ] || [ -L "$LOG_CANDIDATE" ]; do
         INDEX=$((INDEX + 1))
         LOG_CANDIDATE=$PACKAGE/logs/run-$$-$INDEX.log
     done
-    if { cat /dev/null > "$LOG_CANDIDATE"; } 2>/dev/null; then LOG=$LOG_CANDIDATE; fi
+    if { cat /dev/null > "$LOG_CANDIDATE"; } 2>/dev/null; then LOG=$LOG_CANDIDATE; SD_LOG=1; fi
 fi
 if [ -z "$LOG" ]; then
     LOG=$RUNTIME/uk-localization.log
     { cat /dev/null > "$LOG"; } 2>/dev/null || LOG=/dev/null
-    say "WARNING: the SD card cannot be written; logging to $LOG (lost at reboot)."
+    [ "$PACKAGE" = "$RECOVERY" ] || say "WARNING: the SD card cannot be written; logging to $LOG (lost at reboot)."
 fi
 # The lock is a file holding its owner's PID, created atomically (noclobber). A lock whose owner is
 # gone (killed run) is stale and is replaced.
@@ -462,22 +483,27 @@ if ! make_lock; then
     rm -rf "$LOCK" 2>/dev/null
     if ! make_lock; then
         say "ERROR: Cannot create the lock file $LOCK"
-        say "Diagnostics: user=$(id 2>&1); $(ls -ld "$RUNTIME" "$LOCK" 2>&1)"
+        say "Diagnostics: $(ls -ld "$RUNTIME" "$LOCK" 2>&1)"
         exit 1
     fi
     say 'Replaced a stale lock left by an interrupted run.'
 fi
-trap 'rm -f "$LOCK" "$READER_TMP" "$READER_TMP.hash" "$READER_TMP.wr" "$READER_TMP.sync" "$READER_TMP.rb"' 0
+trap 'close_app; rm -f "$LOCK" "$READER_TMP" "$READER_TMP.hash" "$READER_TMP.wr" "$READER_TMP.sync"' 0
 trap 'exit 1' 1 2 15
 
+[ "$#" -le 1 ] || die 'Expected at most one action'
 if [ "$#" -eq 1 ]; then
     ACTION=$1
 else
+    [ "$PACKAGE" != "$RECOVERY" ] || die 'Internal recovery requires an explicit action'
     ACTION=$(cat "$PACKAGE/ACTION.txt") || die 'Missing ACTION.txt'
     [ "$ACTION" != CHECK ] || MENU=1
 fi
 case $ACTION in CHECK|INSTALL|INSTALL_WITH_VOICE|RESTORE|VOICE_INSTALL|VOICE_RESTORE) ;; *) die 'Invalid action; use CHECK, INSTALL, INSTALL_WITH_VOICE, RESTORE, VOICE_INSTALL or VOICE_RESTORE' ;; esac
-say "Ukrainian localization 1.0 / action=$ACTION"
+if [ "$PACKAGE" = "$RECOVERY" ]; then
+    case $ACTION in CHECK|RESTORE) ;; *) die 'Internal recovery supports only CHECK or RESTORE' ;; esac
+fi
+say "Ukrainian localization 1.1.3-rc.5 / action=$ACTION"
 # INSTALL_WITH_VOICE = INSTALL plus the English voice hook in one run. It reuses the INSTALL path (checks, journal,
 # automatic rollback, which also removes the voice hook) and only adds the voice file and its read-back.
 WITH_VOICE=0
@@ -531,13 +557,16 @@ if [ -z "$TRAIN" ] || [ -z "$MU" ]; then
         read_eeprom 3B9 4 && { [ -n "$MU" ] || MU=$EEPROM_VALUE; }
     fi
 fi
+CR=$(echo x | tr x '\015')
+TRAIN=${TRAIN%"$CR"}
+MU=${MU%"$CR"}
 case $TRAIN in
-    MHI2_ER_AUG22_K3344*|MHI2_ER_AUG22_K3346*) ;;
+    MHI2_ER_AUG22_K3344|MHI2_ER_AUG22_K3346) ;;
     '') ;;
     *) die "Wrong firmware train: $TRAIN" ;;
 esac
 case $MU in
-    1438*|MU1438*) ;;
+    1438|MU1438) ;;
     '') ;;
     *) die "Wrong firmware MU version: $MU" ;;
 esac
@@ -554,22 +583,29 @@ done
 [ ! -L "$STATE" ] && [ ! -L "$BACKUP" ] && [ ! -L "$RECOVERY" ] || die 'Unsafe state directory'
 say "[${SECONDS}s] Reading the language datasets..."
 CURRENT=$(blob "$KEY" 389) || {
-    [ "$ACTION" = RESTORE ] || die 'Cannot read visible-language dataset'
+    [ "$ACTION" = RESTORE ] || { [ "$ACTION" = CHECK ] && [ -f "$STATE/PENDING" ]; } || die 'Cannot read visible-language dataset (2D00): check length and CRC'
     CURRENT=UNREADABLE
     say 'RESTORE will recover the trusted baseline despite unreadable current visible languages.'
 }
 CURRENT280=$(blob "$KEY280" 22) || {
-    [ "$ACTION" = RESTORE ] || die 'Cannot read default-language dataset'
+    [ "$ACTION" = RESTORE ] || { [ "$ACTION" = CHECK ] && [ -f "$STATE/PENDING" ]; } || die 'Cannot read default-language dataset (0x280): check length and CRC'
     CURRENT280=UNREADABLE
-    say 'RESTORE will recover the trusted baseline despite unreadable current defaults.'
+    say 'WARNING: unreadable 0x280 will be left untouched.'
 }
 ORIGINAL=$(cat "$PACKAGE/target/2d00.original.hex") || die 'Missing original dataset'
 TARGET=$(cat "$PACKAGE/target/2d00.uk.hex") || die 'Missing target dataset'
 ORIGINAL280=$(cat "$PACKAGE/target/280.original.hex") || die 'Missing original defaults'
-say "[${SECONDS}s] Persistence values read and CRC-checked."
+if [ "$CURRENT" != UNREADABLE ] && [ "$CURRENT280" != UNREADABLE ]; then
+    tick 'Persistence values read and CRC-checked.'
+fi
+if [ "$CURRENT280" != "$ORIGINAL280" ] && [ -e "$STATE" ]; then
+    say 'WARNING: 0x280 differs. RESTORE leaves default languages untouched.'
+    if [ "$ACTION" = CHECK ] && [ -f "$STATE/INSTALLED" ] && [ ! -f "$STATE/PENDING" ]; then
+        die 'Default languages differ. Review 0x280 before changing the installation.'
+    fi
+fi
 
 if [ "$ACTION" = CHECK ]; then
-    require_space
     OFFER=
     PROBLEM=
     if [ -e "$STATE" ]; then
@@ -579,10 +615,12 @@ if [ "$ACTION" = CHECK ]; then
             OFFER=RESTORE
         elif [ -f "$STATE/INSTALLED" ]; then
             KEEP_ARM=1
-            if ( verify_ui ); then
+            if ( verify_ui ) && { [ ! -e "$LSD/jars/lang_uk_voice.jar" ] && [ ! -L "$LSD/jars/lang_uk_voice.jar" ] ||
+                equal "$LSD/jars/lang_uk_voice.jar" "$PACKAGE/payload/lang_uk_voice.jar"; }; then
                 if [ -f "$LSD/jars/lang_uk_voice.jar" ]; then
-                    equal "$LSD/jars/lang_uk_voice.jar" "$PACKAGE/payload/lang_uk_voice.jar" || die 'Unknown voice hook'
                     say 'English voice fallback is installed; actual speech needs vehicle validation.'
+                else
+                    say 'UI only: English voice hook is absent.'
                 fi
                 say 'CHECK PASS: Ukrainian UI installation matches this package.'
             else
@@ -591,39 +629,37 @@ if [ "$ACTION" = CHECK ]; then
             KEEP_ARM=0
             OFFER=RESTORE
         elif [ -f "$STATE/RESTORED" ]; then
-            verify_stock
-            [ "$CURRENT" = "$ORIGINAL" ] && [ "$CURRENT280" = "$ORIGINAL280" ] || die 'Restored datasets differ'
+            verify_install_source
             say 'CHECK PASS: stock baseline restored; package can be installed again.'
             OFFER=INSTALL
         else die 'Unfinished package state exists; inspect the recovery log'; fi
     else
-        verify_stock
-        [ "$CURRENT" = "$ORIGINAL" ] && [ "$CURRENT280" = "$ORIGINAL280" ] || die 'Datasets differ from reviewed originals'
-        for FILE in "$LSD/jars/lang_uk_hook.jar" "$LSD/jars/lang_uk_voice.jar" "$LSD/images/HMISettingsEvoHigh/1100076.png"; do
-            [ ! -e "$FILE" ] && [ ! -L "$FILE" ] || die "Existing unmanaged localization file: $FILE"
-        done
+        verify_install_source
         say 'CHECK PASS: exact stock baseline, valid package, tools and free space.'
         OFFER=INSTALL
     fi
-    if [ "$MENU" = 1 ] && [ -n "$OFFER" ]; then menu_step "$OFFER"; fi
+    if [ "$MENU" = 1 ] && [ "$SD_LOG" = 0 ]; then
+        rm -f "$ARM"
+        say 'GEM confirmation disabled. Check SD write access or use internal recovery for RESTORE.'
+    elif [ "$MENU" = 1 ] && [ -n "$OFFER" ]; then
+        menu_step "$OFFER"
+    fi
     [ -z "$PROBLEM" ] || die "$PROBLEM"
     if [ "$ACTION" = CHECK ]; then
-        say 'CHECK performs no remount, firmware file write, persistence write or reboot.'
+        say 'CHECK makes no firmware or persistence writes and does not reboot.'
         exit 0
     fi
 fi
 
 # One-shot action: reset ACTION.txt to CHECK before writing; menu steps are forgotten.
-rm -f "$ARM"
-echo CHECK > "$PACKAGE/ACTION.txt.new" || die 'Cannot reset action on SD'
-mv "$PACKAGE/ACTION.txt.new" "$PACKAGE/ACTION.txt" || die 'Cannot reset action'
+rm -f "$ARM" || die "Cannot clear menu confirmation"
+if [ "$PACKAGE" != "$RECOVERY" ]; then
+    [ ! -L "$PACKAGE/ACTION.txt.new" ] && [ ! -d "$PACKAGE/ACTION.txt" ] || die 'Unsafe action path'
+    echo CHECK > "$PACKAGE/ACTION.txt.new" || die 'Cannot reset action on SD'
+    mv "$PACKAGE/ACTION.txt.new" "$PACKAGE/ACTION.txt" || die 'Cannot reset action'
+fi
 if [ "$ACTION" = INSTALL ]; then
-    require_space
-    verify_stock
-    [ "$CURRENT" = "$ORIGINAL" ] && [ "$CURRENT280" = "$ORIGINAL280" ] || die 'Datasets are not the reviewed originals'
-    for FILE in "$LSD/jars/lang_uk_hook.jar" "$LSD/jars/lang_uk_voice.jar" "$LSD/images/HMISettingsEvoHigh/1100076.png"; do
-        [ ! -e "$FILE" ] && [ ! -L "$FILE" ] || die "Existing unmanaged file: $FILE"
-    done
+    verify_install_source
     if [ -e "$STATE" ]; then
         [ -f "$STATE/RESTORED" ] && [ ! -f "$STATE/PENDING" ] || die 'Package state already exists; use CHECK or RESTORE'
         verify_backup
@@ -631,6 +667,7 @@ if [ "$ACTION" = INSTALL ]; then
 else
     verify_backup
     if [ "$ACTION" != RESTORE ]; then
+        [ "$CURRENT280" = "$ORIGINAL280" ] || die 'Default languages differ. Review 0x280 first.'
         [ -f "$STATE/INSTALLED" ] && [ ! -f "$STATE/PENDING" ] || die 'UI must be successfully installed first'
         verify_ui
     fi
@@ -643,6 +680,7 @@ elif [ "$ACTION" = VOICE_RESTORE ]; then
 fi
 tick "Remounting /mnt/app read-write..."
 mount -uw "$APP" || die 'Cannot remount /mnt/app read-write'
+APP_RW=1
 if [ "$ACTION" = INSTALL ]; then
     if [ ! -e "$STATE" ]; then
         prepare_backup
@@ -656,9 +694,9 @@ if [ "$ACTION" = INSTALL ]; then
     [ "$RECHECK" = "$CURRENT" ] && [ "$RECHECK280" = "$CURRENT280" ] || die 'Datasets changed during preparation'
 fi
 echo "$ACTION" > "$STATE/PENDING" || die 'Cannot journal operation'
-sync_progress || die 'Cannot sync journal'
+sync_progress || die 'Cannot sync journal. Do not reboot. Check PENDING before RESTORE.'
 MUTATING=1
-tick "Starting $ACTION. Do not press Back or remove the SD card; a line appears at least every 5 seconds."
+tick "Starting $ACTION. Do not press Back or remove the SD card."
 case $ACTION in
     INSTALL)
         activate "$PACKAGE/payload/1100076.png" "$LSD/images/HMISettingsEvoHigh/1100076.png"
@@ -671,7 +709,9 @@ case $ACTION in
         tick "Resource files are in place; now the language list dataset (written last)."
         write_blob "$KEY" "$PACKAGE/target/2d00.uk.hex" 389
         tick "Verifying the installed files..."
-        CURRENT=$(blob "$KEY" 389) || die 'Cannot verify dataset'
+        CURRENT=$READBACK
+        CURRENT280=$(blob "$KEY280" 22) || die 'Cannot verify defaults'
+        [ "$CURRENT280" = "$ORIGINAL280" ] || die 'Defaults changed during install'
         verify_ui
         if [ "$WITH_VOICE" = 1 ]; then
             equal "$LSD/jars/lang_uk_voice.jar" "$PACKAGE/payload/lang_uk_voice.jar" || die 'Installed voice hook differs'
@@ -690,15 +730,17 @@ case $ACTION in
         ;;
 esac
 sync_progress || die 'Final sync failed'
-rm "$STATE/PENDING" || die 'Cannot clear pending journal'
-sync_progress || die 'Journal sync failed'
+finish_journal || die 'Cannot finalize journal'
 MUTATING=0
-say "SUCCESS: $ACTION completed and file/dataset read-back verified. No automatic reboot."
+close_app || exit 1
+say "SUCCESS: $ACTION completed and verified. No automatic reboot."
+if [ "$ACTION" = RESTORE ] && [ "$CURRENT280" != "$ORIGINAL280" ]; then
+    say 'WARNING: default languages (0x280) still require separate review.'
+    exit 0
+fi
 say 'Vehicle UI, persistence after cold boot, speech and Virtual Cockpit remain to be tested.'
 if [ "$WITH_VOICE" = 1 ]; then say 'English voice hook installed together with the UI (INSTALL_WITH_VOICE).'; fi
 case $ACTION in
     INSTALL) say "NEXT: restart the MMI yourself (ignition off, wait until it is fully off, ignition on), then choose Ukrainian in Settings > Language." ;;
     RESTORE) say "NEXT: restart the MMI yourself (ignition off, wait until it is fully off, ignition on)." ;;
 esac
-# Like M.I.B., hand /mnt/app back read-only once everything (including the log) is written.
-mount -ur "$APP" 2>/dev/null

@@ -13,13 +13,15 @@
 | # | Перевірка | Навіщо |
 | --- | --- | --- |
 | 1 | Образ HMI `/ifs/lsd.jxe` збігається з перевіреним (SHA-1 `9a22e891…46132e5f`, SHA-256 `e43d80e7…974b99ce`) | Це точна збірка `HMI_AU_MIB2_H_EU_G22_C6_190300`; наші ресурси й hook зібрані саме під неї |
-| 2 | Потяг `MHI2_ER_AUG22_K3344…` або `MHI2_ER_AUG22_K3346…` і MU `1438`, якщо їх вдалося прочитати (файли `CachedTrain.txt`/`CachedMuVersion.txt`, запасно EEPROM) | Друга думка. Якщо прочитати не вдалося, лише попередження: рішення тримається на п. 1 |
+| 2 | Версія `MHI2_ER_AUG22_K3344` або `MHI2_ER_AUG22_K3346` і MU `1438`, якщо їх вдалося прочитати (файли `CachedTrain.txt`/`CachedMuVersion.txt`, запасно EEPROM) | Друга думка. Якщо прочитати не вдалося, лише попередження: рішення тримається на п. 1 |
 | 3 | Мовні файли блока (`lang_data.zip`, `lang_hmi_builtin.config`, `language_lut_hmi.txt`, прапорець `1100066.png`) збігаються з оригіналами в `stock/` | Не затираємо чужі зміни |
 | 4 | Набори даних персистенції `2D00` і `0x280` збігаються з оригіналами | Те саме для списку мов |
 | 5 | Немає наших чи чужих `lang_uk_hook.jar`, `lang_uk_voice.jar`, `1100076.png`; є папка `HMISettingsEvoHigh` | Невідомі модифікації зупиняють встановлення |
 | 6 | ≥ 40 000 КіБ вільного в `/mnt/app`, M.I.B. не виконує бекап/перезавантаження | Безпека запису |
 
 Номера моделі, VIN чи комплектації скрипт не читає й не використовує.
+
+У v1.1.3-rc.2 додаткові символи у прочитаній версії блокують встановлення. На US → EU конверсіях потрібна повна відповідність обох записів. Для P2148 / MU0442 цей пакет не підходить.
 
 ### Підтверджено і не підтверджено
 
@@ -68,13 +70,15 @@ reviewed sample", which can be tested at no risk: `CHECK` changes nothing.
 | # | Check | Why |
 | --- | --- | --- |
 | 1 | The HMI image `/ifs/lsd.jxe` equals the reviewed one (SHA-1 `9a22e891…46132e5f`, SHA-256 `e43d80e7…974b99ce`) | It is the exact `HMI_AU_MIB2_H_EU_G22_C6_190300` build our resources and hook were made for |
-| 2 | Train `MHI2_ER_AUG22_K3344…` or `MHI2_ER_AUG22_K3346…` and MU `1438`, when readable (`CachedTrain.txt`/`CachedMuVersion.txt`, then EEPROM) | A second opinion. If unreadable it is only a warning; the decision rests on #1 |
+| 2 | Train `MHI2_ER_AUG22_K3344` or `MHI2_ER_AUG22_K3346` and MU `1438`, when readable (`CachedTrain.txt`/`CachedMuVersion.txt`, then EEPROM) | A second opinion. If unreadable it is only a warning; the decision rests on #1 |
 | 3 | The unit's language files (`lang_data.zip`, `lang_hmi_builtin.config`, `language_lut_hmi.txt`, flag `1100066.png`) equal the originals in `stock/` | We never overwrite someone else's changes |
 | 4 | The persistence datasets `2D00` and `0x280` equal the originals | Same for the language list |
 | 5 | No `lang_uk_hook.jar`, `lang_uk_voice.jar`, `1100076.png` present; the `HMISettingsEvoHigh` folder exists | Unknown modifications stop the install |
 | 6 | ≥ 40,000 KiB free in `/mnt/app`; no M.I.B. backup/reboot running | Write safety |
 
 The script never reads or uses a model name, VIN or equipment code.
+
+In v1.1.3-rc.2 a readable version with an extra suffix blocks installation. US → EU conversions still require both records to match. P2148 / MU0442 is outside this package's scope.
 
 ### Confirmed and unconfirmed
 
