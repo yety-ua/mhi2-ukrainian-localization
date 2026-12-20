@@ -15,7 +15,7 @@
 | 1 | Образ HMI `/ifs/lsd.jxe` збігається з перевіреним (SHA-1 `9a22e891…46132e5f`, SHA-256 `e43d80e7…974b99ce`) | Це точна збірка `HMI_AU_MIB2_H_EU_G22_C6_190300`; наші ресурси й hook зібрані саме під неї |
 | 2 | Версія `MHI2_ER_AUG22_K3344` або `MHI2_ER_AUG22_K3346` і MU `1438`, якщо їх вдалося прочитати (файли `CachedTrain.txt`/`CachedMuVersion.txt`, запасно EEPROM) | Друга думка. Якщо прочитати не вдалося, лише попередження: рішення тримається на п. 1 |
 | 3 | Мовні файли блока (`lang_data.zip`, `lang_hmi_builtin.config`, `language_lut_hmi.txt`, прапорець `1100066.png`) збігаються з оригіналами в `stock/` | Не затираємо чужі зміни |
-| 4 | `2D00` (список мов) має правильну CRC і формат, усі мови є в прошивці, є `en_GB`, ще немає `uk_UA`; `0x280` має правильну CRC (v1.1.3-rc.6: власний список блока приймається, `0x280` не записується) | Не ламаємо список мов і повертаємо саме ваш |
+| 4 | `2D00` (список мов) має правильну CRC і формат, усі мови є в прошивці, є `en_GB`, ще немає `uk_UA`; `0x280` має правильну CRC (v1.1.3-rc.7: власний список блока приймається, `0x280` не записується) | Не ламаємо список мов і повертаємо саме ваш |
 | 5 | Немає наших чи чужих `lang_uk_hook.jar`, `lang_uk_voice.jar`, `1100076.png`; є папка `HMISettingsEvoHigh` | Невідомі модифікації зупиняють встановлення |
 | 6 | ≥ 40 000 КіБ вільного в `/mnt/app`, M.I.B. не виконує бекап/перезавантаження | Безпека запису |
 
@@ -72,7 +72,7 @@ reviewed sample", which can be tested at no risk: `CHECK` changes nothing.
 | 1 | The HMI image `/ifs/lsd.jxe` equals the reviewed one (SHA-1 `9a22e891…46132e5f`, SHA-256 `e43d80e7…974b99ce`) | It is the exact `HMI_AU_MIB2_H_EU_G22_C6_190300` build our resources and hook were made for |
 | 2 | Train `MHI2_ER_AUG22_K3344` or `MHI2_ER_AUG22_K3346` and MU `1438`, when readable (`CachedTrain.txt`/`CachedMuVersion.txt`, then EEPROM) | A second opinion. If unreadable it is only a warning; the decision rests on #1 |
 | 3 | The unit's language files (`lang_data.zip`, `lang_hmi_builtin.config`, `language_lut_hmi.txt`, flag `1100066.png`) equal the originals in `stock/` | We never overwrite someone else's changes |
-| 4 | `2D00` (language list) has a valid CRC and format, every language exists in the firmware, `en_GB` is present and `uk_UA` is not yet; `0x280` has a valid CRC (v1.1.3-rc.6: the unit's own list is accepted, `0x280` is never written) | Keep the language list intact and restore exactly yours |
+| 4 | `2D00` (language list) has a valid CRC and format, every language exists in the firmware, `en_GB` is present and `uk_UA` is not yet; `0x280` has a valid CRC (v1.1.3-rc.7: the unit's own list is accepted, `0x280` is never written) | Keep the language list intact and restore exactly yours |
 | 5 | No `lang_uk_hook.jar`, `lang_uk_voice.jar`, `1100076.png` present; the `HMISettingsEvoHigh` folder exists | Unknown modifications stop the install |
 | 6 | ≥ 40,000 KiB free in `/mnt/app`; no M.I.B. backup/reboot running | Write safety |
 

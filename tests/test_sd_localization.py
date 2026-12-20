@@ -70,6 +70,29 @@ class DatasetAwkTests(unittest.TestCase):
         self.assertTrue(names)
         self.assertFalse(names & GAWK_BUILTINS, names & GAWK_BUILTINS)
 
+    def test_measures_only_fresh_strings_for_the_units_gawk_3_1_5(self):
+        # gawk 3.1.5 on the unit keeps a stale length() after concatenation (rc.6 hung in the car;
+        # reproduced in the emulator). The built target is copied with sprintf before length/CRC.
+        text = self.script.read_text()
+        self.assertNotRegex(text, r'while\s*\(\s*length\(')
+        body = text[text.index('out=hex2(m) out'):]
+        self.assertRegex(body, r'out=sprintf\("%s", out\)\n\s*k=770-length\(out\)')
+        self.assertRegex(body, r'out=sprintf\("%s", out\)\n[^\n]*length\(out\)!=774[^\n]*\n\s*print out crc_of\(out\)')
+
+    def test_output_does_not_depend_on_the_locale(self):
+        original = (ROOT / 'sd-card/mod/uk-localization/target/2d00.original.hex').read_text().strip()
+        own = dataset_2d00(OWN_LIST)
+        for awk in self.awks():
+            for data in (original, own):
+                outs = set()
+                for locale in ('C', 'en_US.UTF-8'):
+                    r = subprocess.run([*awk, '-v', 'mode=target', '-v', f'data={data}', '-v', f'allowed={FIRMWARE_LANGS}',
+                                        '-f', str(self.script)], stdin=subprocess.DEVNULL, text=True,
+                                       capture_output=True, env={**os.environ, 'LC_ALL': locale})
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    outs.add(r.stdout)
+                self.assertEqual(len(outs), 1, (awk, outs))
+
     def test_reference_list_gives_the_reviewed_target_under_every_awk(self):
         base = ROOT / 'sd-card/mod/uk-localization/target'
         original = (base / '2d00.original.hex').read_text().strip()

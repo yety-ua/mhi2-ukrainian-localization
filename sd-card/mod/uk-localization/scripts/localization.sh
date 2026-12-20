@@ -4,7 +4,10 @@ set -u
 PATH=/proc/boot:/bin:/usr/bin:/usr/sbin:/sbin:/mnt/app/media/gracenote/bin:/mnt/app/armle/bin:/mnt/app/armle/sbin:/mnt/app/armle/usr/bin:/mnt/app/armle/usr/sbin
 LD_LIBRARY_PATH=/lib:/mnt/app/root/lib-target:/eso/lib:/mnt/app/usr/lib:/mnt/app/armle/lib:/mnt/app/armle/lib/dll:/mnt/app/armle/usr/lib
 IPL_CONFIG_DIR=/etc/eso/production
-export PATH LD_LIBRARY_PATH IPL_CONFIG_DIR
+# Byte-oriented text tools: a UTF-8 locale breaks length()/index() in the unit's gawk 3.1.5.
+LC_ALL=C
+LANG=C
+export PATH LD_LIBRARY_PATH IPL_CONFIG_DIR LC_ALL LANG
 unset LD_PRELOAD
 case $0 in */*) SCRIPT_DIR=${0%/*} ;; *) exit 1 ;; esac
 PACKAGE=${SCRIPT_DIR%/*}
@@ -506,7 +509,7 @@ case $ACTION in CHECK|INSTALL|INSTALL_WITH_VOICE|RESTORE|VOICE_INSTALL|VOICE_RES
 if [ "$PACKAGE" = "$RECOVERY" ]; then
     case $ACTION in CHECK|RESTORE) ;; *) die 'Internal recovery supports only CHECK or RESTORE' ;; esac
 fi
-say "Ukrainian localization 1.1.3-rc.6 / action=$ACTION"
+say "Ukrainian localization 1.1.3-rc.7 / action=$ACTION"
 # INSTALL_WITH_VOICE = INSTALL plus the English voice hook in one run. It reuses the INSTALL path (checks, journal,
 # automatic rollback, which also removes the voice hook) and only adds the voice file and its read-back.
 WITH_VOICE=0
@@ -614,8 +617,13 @@ echo "$ORIGINAL280" > "$READER_TMP.280" || die 'Cannot stage default languages'
 ORIGINAL_LIST=$("$AWK" -v mode=list -v data="$ORIGINAL" -v allowed="$ALLOWED" -f "$PACKAGE/scripts/dataset.awk" < /dev/null) ||
     die "Original visible languages (2D00) cannot be used: ${ORIGINAL_LIST#ERROR: }"
 if TARGET=$("$AWK" -v mode=target -v data="$ORIGINAL" -v allowed="$ALLOWED" -f "$PACKAGE/scripts/dataset.awk" < /dev/null); then
-    TARGET_LIST=$("$AWK" -v mode=list -v data="$TARGET" -v allowed="$ALLOWED" -f "$PACKAGE/scripts/dataset.awk" < /dev/null)
-    TARGET_ERROR=
+    # Independent re-check of the generated list (count, records, CRC) before it can be written.
+    if TARGET_LIST=$("$AWK" -v mode=list -v data="$TARGET" -v allowed="$ALLOWED,uk_UA" -f "$PACKAGE/scripts/dataset.awk" < /dev/null); then
+        TARGET_ERROR=
+    else
+        TARGET_ERROR="generated list failed its own check (${TARGET_LIST#ERROR: })"
+        TARGET=UNAVAILABLE
+    fi
 else
     TARGET_ERROR=${TARGET#ERROR: }
     TARGET=UNAVAILABLE

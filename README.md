@@ -1,6 +1,6 @@
 # 🇺🇦 Ukrainian localization for Audi MHI2 — A4 / A5 / Q5 / Q7
 
-**K3344 / K3346 · MU1438 · G22 · EvoHigh · stable v1.1.2 · pre-release v1.1.3-rc.6**
+**K3344 / K3346 · MU1438 · G22 · EvoHigh · stable v1.1.2 · pre-release v1.1.3-rc.7**
 
 [Українська](#українська) · [English](#english) · [Покрокова інструкція / Step-by-step guide](docs/INSTALL_GUIDE.md) · [Download / Завантажити](https://github.com/yety-ua/mhi2-ukrainian-localization/releases) · [Глибина / Coverage](docs/LOCALIZATION_DEPTH.md) · [A4 provenance](docs/A4_PROVENANCE.md)
 
@@ -8,7 +8,7 @@
 
 ## Українська
 
-> Pre-release v1.1.3-rc.6 працює і з блоками, де список мов відрізняється від нашого (наприклад, після US → EU конверсії чи ручного розблокування мов).
+> Pre-release v1.1.3-rc.7 працює і з блоками, де список мов відрізняється від нашого (наприклад, після US → EU конверсії чи ручного розблокування мов).
 > Пакет бере ваш власний список, додає до нього українську, а мову за замовчуванням не змінює. `RESTORE` повертає саме ваш попередній список.
 > Свій список ми вже перевірили; блоки з іншим списком — нові, тож будемо вдячні за лог після `CHECK`.
 
@@ -67,7 +67,7 @@ H15 не є автоматичною забороною для 0379, але ре
 
 ## English
 
-> Pre-release v1.1.3-rc.6 also supports units whose language list differs from ours (for example after a US → EU conversion or a manual language unlock).
+> Pre-release v1.1.3-rc.7 also supports units whose language list differs from ours (for example after a US → EU conversion or a manual language unlock).
 > It keeps your own list, adds Ukrainian and leaves the default language unchanged. `RESTORE` brings back exactly your previous list.
 > Our own list is car-tested; other lists are new, so a log after `CHECK` is very welcome.
 

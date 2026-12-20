@@ -4,7 +4,7 @@
 
 ## Українська
 
-**Версії.** Посилання на завантаження нижче стосуються v1.1.2. Pre-release v1.1.3-rc.6 приймає і власний список мов блока: CHECK показує в журналі профіль (`reference` або `own-list`) та обидва списки.
+**Версії.** Посилання на завантаження нижче стосуються v1.1.2. Pre-release v1.1.3-rc.7 приймає і власний список мов блока: CHECK показує в журналі профіль (`reference` або `own-list`) та обидва списки.
 Якщо CHECK зупинився, нічого не записано.
 Для [Issue #2](https://github.com/yety-ua/mhi2-ukrainian-localization/issues/2) достатньо рядків з назвами цих записів і значеннями, без повного дампа.
 Захищена від запису SD може дати CHECK PASS, але без підтвердження наступного кроку GEM. Усуньте проблему з картою.
@@ -513,7 +513,7 @@ recovery голови, яка взагалі не може завантажит�
 
 ## English
 
-**Versions.** Download examples refer to v1.1.2. Pre-release v1.1.3-rc.6 also accepts the unit's own language list: CHECK logs the profile (`reference` or `own-list`) and both lists.
+**Versions.** Download examples refer to v1.1.2. Pre-release v1.1.3-rc.7 also accepts the unit's own language list: CHECK logs the profile (`reference` or `own-list`) and both lists.
 If CHECK stops, nothing has been written. For [issue #2](https://github.com/yety-ua/mhi2-ukrainian-localization/issues/2)
 share only the differing record lines, without a full dump. CHECK may pass on a read-only SD but GEM confirmation will remain disabled.
 Fix card access first. RC RESTORE restores 2D00 and leaves 0x280 untouched. Investigate any remaining 0x280 warning separately.

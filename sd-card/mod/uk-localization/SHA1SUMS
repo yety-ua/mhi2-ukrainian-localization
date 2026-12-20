@@ -5,8 +5,8 @@ a57d723fb3a97b738f963e4bafd9047cf391e60a  payload/lang_data.zip
 6aee2395954637745a79b65f6730a615494cb5e4  payload/lang_uk_hook.jar
 542faad0d9cf386b58a6832b430e408f76f21b5e  payload/lang_uk_voice.jar
 b48edced1caae18e15831478f6651d4f1c0f115a  scripts/blob.awk
-2774c19f2025ebfc0f3211ae282680678bbf6fdf  scripts/dataset.awk
-70b28816bc08a02a892fbac6644d558f4558c395  scripts/localization.sh
+44a6418d1cac625b075bc9e828946f20a383004b  scripts/dataset.awk
+fd29db83acb227fe7aee6d61486b796080bc18cb  scripts/localization.sh
 7fb75ee8dfbdc3cf7c327b446a38b8f37c7955e2  stock/1100066.png
 347d38249074556fdd30e6b70b3592619921dba7  stock/lang_data.zip
 45e4c8c7c35c3a04dc4ce3f34bea35ba93a584e5  stock/lang_hmi_builtin.config

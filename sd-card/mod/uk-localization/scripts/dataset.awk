@@ -44,16 +44,6 @@ function ascii(h, v) {
     if(v==95) return "_"
     return "?"
 }
-function code_hex(c, i,h,ch) {
-    h=""
-    for(i=1;i<=5;i++) {
-        ch=substr(c,i,1)
-        if(ch=="_") h=h "5F"
-        else if(index("ABCDEFGHIJKLMNOPQRSTUVWXYZ",ch)) h=h hex2(64+index("ABCDEFGHIJKLMNOPQRSTUVWXYZ",ch))
-        else h=h hex2(96+index("abcdefghijklmnopqrstuvwxyz",ch))
-    }
-    return h
-}
 function fail(msg) { print "ERROR: " msg; failed=1; exit 1 }
 BEGIN {
     HEXD="0123456789ABCDEF"
@@ -76,7 +66,7 @@ BEGIN {
         if(c!="uk_UA" && !(c in ok)) fail("language " c " is not in this firmware")
         if(v !~ /^0[0-3]$/) fail("language " c " has an unknown voice byte " v)
         if(c in seen) fail("language " c " is listed twice")
-        seen[c]=1; code[i]=c; voice[i]=v
+        seen[c]=1; code[i]=c; voice[i]=v; raw[i]=substr(rec,1,10)
         if(c_list!="") c_list=c_list " "
         c_list=c_list c
     }
@@ -90,13 +80,19 @@ BEGIN {
     out=""; m=0
     for(i=0;i<n;i++) {
         if(code[i]=="ar_SA") continue
-        out=out code_hex(code[i]) voice[i]; m++
+        out=out raw[i] voice[i]; m++
     }
-    out=out code_hex("uk_UA") "01"; m++
+    # uk_UA = 75 6B 5F 55 41; records are copied as raw hex, never re-encoded from text.
+    out=out "756B5F5541" "01"; m++
     if(m>LIMIT) fail("the list would have " m " languages; at most " LIMIT " are verified")
     out=hex2(m) out
-    while(length(out)<770) out=out "0"
+    # gawk 3.1.5 (on the unit) keeps a stale length() after concatenation: measure fresh copies only.
+    out=sprintf("%s", out)
+    k=770-length(out)
+    for(i=0;i<k;i++) out=out "0"
     out=out trailer
+    out=sprintf("%s", out)
+    if(length(out)!=774) fail("internal error: target length " length(out))
     print out crc_of(out)
     exit 0
 }
