@@ -4,3 +4,4 @@ __pycache__/
 .DS_Store
 sd-card/mod/uk-localization/logs/
 sd-card/mod/uk-localization/backups/
+.cache/

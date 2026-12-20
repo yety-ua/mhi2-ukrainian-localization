@@ -5,6 +5,7 @@ evidence and physical vehicle evidence. Never install to a vehicle without the
 owner's explicit authorization for that vehicle operation.
 
 Run `python3 -m unittest discover -s tests -v` after code changes.
+The unit's awk is GNU Awk 3.1.5: build it once with `sh tools/build_gawk_3_1_5.sh` (tests then use it), and before a release also run the suite with `LC_ALL=en_US.UTF-8 UK_TEST_AWK=$PWD/.cache/gawk-3.1.5/gawk`.
 Validate/build a fresh release with `python3 tools/package_release.py`.
 The builder refuses an existing output; use `--output` with a fresh filename.
 Shell syntax check: `sh -n sd-card/mod/custom.sh sd-card/mod/command.sh sd-card/mod/uk-localization/scripts/localization.sh`.

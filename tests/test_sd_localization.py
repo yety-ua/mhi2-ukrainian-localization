@@ -10,6 +10,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = os.environ.get('UK_TEST_SHELL', '/bin/sh')
+# The unit's awk (GNU Awk 3.1.5); build it once with tools/build_gawk_3_1_5.sh.
+GAWK_UNIT = Path(os.environ.get('UK_GAWK_3_1_5') or ROOT / '.cache/gawk-3.1.5/gawk')
 spec = importlib.util.spec_from_file_location('sd_builder', ROOT / 'tools/package_release.py')
 builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
@@ -58,7 +60,26 @@ class DatasetAwkTests(unittest.TestCase):
     def awks(self):
         found = [w for w in (shutil.which('gawk'), shutil.which('mawk'), '/usr/bin/awk') if w and Path(w).exists()]
         flags = {'gawk': [[], ['--posix'], ['--traditional']]}
-        return [[awk, *extra] for awk in found for extra in flags.get(Path(awk).name, [[]])]
+        result = [[awk, *extra] for awk in found for extra in flags.get(Path(awk).name, [[]])]
+        if GAWK_UNIT.is_file():
+            result.append([str(GAWK_UNIT)])
+        return result
+
+    def test_units_gawk_3_1_5_builds_both_lists_in_any_locale(self):
+        if not GAWK_UNIT.is_file():
+            self.skipTest('run tools/build_gawk_3_1_5.sh to test with the unit\'s gawk 3.1.5')
+        base = ROOT / 'sd-card/mod/uk-localization/target'
+        cases = [((base / '2d00.original.hex').read_text().strip(), (base / '2d00.uk.hex').read_text().strip()),
+                 (dataset_2d00(OWN_LIST), with_ukrainian(OWN_LIST))]
+        for locale in ('C', 'en_US.UTF-8'):
+            for data, expected in cases:
+                with self.subTest(locale=locale):
+                    r = subprocess.run([str(GAWK_UNIT), '-v', 'mode=target', '-v', f'data={data}',
+                                        '-v', f'allowed={FIRMWARE_LANGS}', '-f', str(self.script)],
+                                       stdin=subprocess.DEVNULL, text=True, capture_output=True, timeout=20,
+                                       env={**os.environ, 'LC_ALL': locale})
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    self.assertEqual(r.stdout.strip(), expected)
 
     def run_awk(self, awk, mode, data, allowed=FIRMWARE_LANGS):
         return subprocess.run([*awk, '-v', f'mode={mode}', '-v', f'data={data}', '-v', f'allowed={allowed}',
@@ -321,7 +342,7 @@ echo "$5" > "$TEST_ROOT/persistence/$4"
         real = {'awk': os.environ.get('UK_TEST_AWK') or shutil.which('gawk') or shutil.which('awk'),
                 'sed': shutil.which('sed'), 'xxd': shutil.which('xxd')}
         for n, path in real.items():
-            self.tool(tools / n, f'#!/bin/sh\n{path} "$@"\n')
+            self.tool(tools / n, f'#!/bin/sh\n"{path}" "$@"\n')
         self.tool(tools / 'dumb_persistence_reader', '''#!/bin/sh
 [ -z "${TEST_SLOW_READ:-}" ] || sleep "$TEST_SLOW_READ"
 [ -z "${TEST_READER_PREFIX:-}" ] || echo blob:
@@ -695,7 +716,7 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
         """On the unit awk -> gawk: the symlink must not reach the recovery copy (hash check refuses links)."""
         (self.sd / 'apps/sbin/awk').unlink()
         real = os.environ.get('UK_TEST_AWK') or shutil.which('gawk') or shutil.which('awk')
-        self.tool(self.bin / 'gawk', f'#!/bin/sh\n{real} "$@"\n')
+        self.tool(self.bin / 'gawk', f'#!/bin/sh\n"{real}" "$@"\n')
         (self.bin / 'awk').symlink_to(self.bin / 'gawk')
         self.success(self.run_action('CHECK'))
         self.success(self.run_action('INSTALL'))

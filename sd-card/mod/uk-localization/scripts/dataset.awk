@@ -2,7 +2,8 @@
 # Layout (LanguageManager.parseLangs): byte 0 = count n, then n records of 5 ASCII bytes (xx_YY)
 # plus one voice byte, then zeros, then a 2-byte field at 385..386 (ASCII, e.g. "03"; kept unchanged),
 # then a big-endian CRC-16 (init FFFF, poly 1021) over bytes 0..386.
-# No bitwise awk extensions required.
+# No bitwise awk extensions required. Character classes are spelled out: old gawk in a
+# UTF-8 locale treats ranges like [a-z] by collation order (then "EN" would pass as "en").
 # Usage: awk -v mode=list|target -v data=HEX -v allowed=de_DE,en_GB,... -f dataset.awk < /dev/null
 # list:   prints the language codes, one line, space separated.
 # target: prints the dataset with ar_SA removed and uk_UA (voice byte 01) appended, new count and CRC.
@@ -49,7 +50,7 @@ BEGIN {
     HEXD="0123456789ABCDEF"
     LIMIT=19
     s=toupper(data)
-    if(length(s)!=778 || s ~ /[^0-9A-F]/) fail("2D00 must be 389 bytes of hex")
+    if(length(s)!=778 || s ~ /[^0123456789ABCDEF]/) fail("2D00 must be 389 bytes of hex")
     if(crc_of(substr(s,1,774))!=substr(s,775,4)) fail("2D00 CRC is invalid")
     n=hexval(substr(s,1,2))
     if(n<1 || n>32) fail("2D00 language count " n " is out of range")
@@ -61,10 +62,10 @@ BEGIN {
         c=""
         for(j=1;j<=10;j+=2) c=c ascii(substr(rec,j,2))
         v=substr(rec,11,2)
-        if(c !~ /^[a-z][a-z]_[A-Z][A-Z]$/) fail("record " i+1 " is not a language code")
+        if(c !~ /^[abcdefghijklmnopqrstuvwxyz][abcdefghijklmnopqrstuvwxyz]_[ABCDEFGHIJKLMNOPQRSTUVWXYZ][ABCDEFGHIJKLMNOPQRSTUVWXYZ]$/) fail("record " i+1 " is not a language code")
         if(c=="uk_UA" && mode=="target") fail("uk_UA is already listed (not installed by this package)")
         if(c!="uk_UA" && !(c in ok)) fail("language " c " is not in this firmware")
-        if(v !~ /^0[0-3]$/) fail("language " c " has an unknown voice byte " v)
+        if(v !~ /^0[0123]$/) fail("language " c " has an unknown voice byte " v)
         if(c in seen) fail("language " c " is listed twice")
         seen[c]=1; code[i]=c; voice[i]=v; raw[i]=substr(rec,1,10)
         if(c_list!="") c_list=c_list " "
