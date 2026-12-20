@@ -5,11 +5,12 @@ a57d723fb3a97b738f963e4bafd9047cf391e60a  payload/lang_data.zip
 6aee2395954637745a79b65f6730a615494cb5e4  payload/lang_uk_hook.jar
 542faad0d9cf386b58a6832b430e408f76f21b5e  payload/lang_uk_voice.jar
 b48edced1caae18e15831478f6651d4f1c0f115a  scripts/blob.awk
-0f3c1dab79b2f4761eb6f5ce375072e348f9c53e  scripts/localization.sh
+2774c19f2025ebfc0f3211ae282680678bbf6fdf  scripts/dataset.awk
+70b28816bc08a02a892fbac6644d558f4558c395  scripts/localization.sh
+7fb75ee8dfbdc3cf7c327b446a38b8f37c7955e2  stock/1100066.png
 347d38249074556fdd30e6b70b3592619921dba7  stock/lang_data.zip
 45e4c8c7c35c3a04dc4ce3f34bea35ba93a584e5  stock/lang_hmi_builtin.config
 d1d14651b4100cf405589e42bbdb99ab9493b9ac  stock/language_lut_hmi.txt
-7fb75ee8dfbdc3cf7c327b446a38b8f37c7955e2  stock/1100066.png
 b3d002af83f0bee92422a1592cec073da0f99dbd  target/280.original.hex
 a128b94f8e0ce1f33d7e06429fe6af8d82f89c1e  target/2d00.original.hex
 40e133a69d6413e33b61b26d7ba07a83170efc95  target/2d00.uk.hex

@@ -1,6 +1,6 @@
 # 🇺🇦 Ukrainian localization for Audi MHI2 — A4 / A5 / Q5 / Q7
 
-**K3344 / K3346 · MU1438 · G22 · EvoHigh · stable v1.1.2 · source v1.1.3-rc.5**
+**K3344 / K3346 · MU1438 · G22 · EvoHigh · stable v1.1.2 · pre-release v1.1.3-rc.6**
 
 [Українська](#українська) · [English](#english) · [Покрокова інструкція / Step-by-step guide](docs/INSTALL_GUIDE.md) · [Download / Завантажити](https://github.com/yety-ua/mhi2-ukrainian-localization/releases) · [Глибина / Coverage](docs/LOCALIZATION_DEPTH.md) · [A4 provenance](docs/A4_PROVENANCE.md)
 
@@ -8,10 +8,9 @@
 
 ## Українська
 
-> Код v1.1.3-rc.5 проходить локальні перевірки. Відомості про випробування в авто стосуються попередніх версій.
-> Для [переобладнаних US → EU блоків](https://github.com/yety-ua/mhi2-ukrainian-localization/issues/2) збігу HMI замало.
-> Якщо CHECK виявив інший 2D00 або 0x280, зупиніться. У RC журнал показує окремо кожну розбіжність.
-> У v1.1.2 для цього є [окрема діагностична збірка](https://github.com/yety-ua/mhi2-ukrainian-localization/releases/tag/v1.1.3-diag.1).
+> Pre-release v1.1.3-rc.6 працює і з блоками, де список мов відрізняється від нашого (наприклад, після US → EU конверсії чи ручного розблокування мов).
+> Пакет бере ваш власний список, додає до нього українську, а мову за замовчуванням не змінює. `RESTORE` повертає саме ваш попередній список.
+> Свій список ми вже перевірили; блоки з іншим списком — нові, тож будемо вдячні за лог після `CHECK`.
 
 Українська локалізація для штатної прошивки **Audi MHI2 K3344 / K3346 на A4, A5, Q5 та Q7**: українські тексти меню, вибір мови з прапорцем, українська клавіатура, а також англійський голосовий помічник і англійські підказки навігації (українського голосу немає). Встановлюється з SD-карти через [M.I.B.](https://github.com/Mr-MIBonk/M.I.B._More-Incredible-Bash); прошивка не перепрошивається, оригінал можна повернути (`RESTORE`).
 
@@ -68,10 +67,9 @@ H15 не є автоматичною забороною для 0379, але ре
 
 ## English
 
-> Source v1.1.3-rc.5 is under local review. Vehicle results below apply to earlier builds.
-> On [US → EU conversions](https://github.com/yety-ua/mhi2-ukrainian-localization/issues/2), a matching HMI alone is insufficient.
-> Stop if CHECK reports a different 2D00 or 0x280. The RC reports each mismatch individually.
-> For v1.1.2 see the [diagnostic build](https://github.com/yety-ua/mhi2-ukrainian-localization/releases/tag/v1.1.3-diag.1).
+> Pre-release v1.1.3-rc.6 also supports units whose language list differs from ours (for example after a US → EU conversion or a manual language unlock).
+> It keeps your own list, adds Ukrainian and leaves the default language unchanged. `RESTORE` brings back exactly your previous list.
+> Our own list is car-tested; other lists are new, so a log after `CHECK` is very welcome.
 
 A Ukrainian localization for the stock **Audi MHI2 K3344 / K3346 firmware on A4, A5, Q5 and Q7**: Ukrainian menu texts, a language entry with flag, a Ukrainian keyboard, and an English voice assistant and English navigation prompts (there is no Ukrainian voice). It installs from an SD card through [M.I.B.](https://github.com/Mr-MIBonk/M.I.B._More-Incredible-Bash); no firmware flash, and the original can be restored (`RESTORE`).
 

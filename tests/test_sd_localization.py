@@ -23,6 +23,142 @@ GAWK_BUILTINS = {'and', 'or', 'xor', 'compl', 'lshift', 'rshift', 'strtonum', 'g
                  'do', 'in', 'BEGIN', 'END', 'bindtextdomain', 'dcgettext', 'dcngettext', 'strptime', 'stat'}
 
 
+def crc16(body):
+    import binascii
+    return binascii.crc_hqx(body, 0xffff).to_bytes(2, 'big')
+
+
+def dataset_2d00(records, trailer=b'12'):
+    """Visible-language dataset: count, (code + voice byte) records, zeros, 2-byte field, CRC-16."""
+    body = bytes([len(records)]) + b''.join(code.encode() + bytes([voice]) for code, voice in records)
+    body = body.ljust(385, b'\0') + trailer
+    return (body + crc16(body)).hex().upper()
+
+
+def defaults_280(code, field=b'91'):
+    body = (code.encode() + b'\0') * 3 + field
+    return (body + crc16(body)).hex().upper()
+
+
+def with_ukrainian(records, trailer=b'12'):
+    kept = [r for r in records if r[0] != 'ar_SA']
+    return dataset_2d00(kept + [('uk_UA', 1)], trailer)
+
+
+# A factory list of another market: 14 languages, Dutch default, as reported from a real unit.
+OWN_LIST = [('en_GB', 1), ('cs_CZ', 1), ('de_DE', 1), ('nl_NL', 1), ('fr_FR', 1), ('it_IT', 1), ('pl_PL', 1),
+            ('pt_PT', 1), ('ru_RU', 1), ('es_ES', 1), ('sv_SE', 1), ('tr_TR', 2), ('no_NO', 1), ('hu_HU', 1)]
+OWN_280 = defaults_280('nl_NL')
+FIRMWARE_LANGS = 'de_DE,en_GB,en_SA,fr_FR,it_IT,es_ES,pt_PT,pt_BR,nl_NL,ru_RU,pl_PL,cs_CZ,es_MX,en_US,sv_SE,tr_TR,hu_HU,no_NO,ar_SA'
+
+
+class DatasetAwkTests(unittest.TestCase):
+    script = ROOT / 'sd-card/mod/uk-localization/scripts/dataset.awk'
+
+    def awks(self):
+        found = [w for w in (shutil.which('gawk'), shutil.which('mawk'), '/usr/bin/awk') if w and Path(w).exists()]
+        flags = {'gawk': [[], ['--posix'], ['--traditional']]}
+        return [[awk, *extra] for awk in found for extra in flags.get(Path(awk).name, [[]])]
+
+    def run_awk(self, awk, mode, data, allowed=FIRMWARE_LANGS):
+        return subprocess.run([*awk, '-v', f'mode={mode}', '-v', f'data={data}', '-v', f'allowed={allowed}',
+                               '-f', str(self.script)], stdin=subprocess.DEVNULL, text=True, capture_output=True)
+
+    def test_defines_no_function_named_like_a_gawk_builtin(self):
+        import re
+        names = set(re.findall(r'^function\s+(\w+)', self.script.read_text(), re.M))
+        self.assertTrue(names)
+        self.assertFalse(names & GAWK_BUILTINS, names & GAWK_BUILTINS)
+
+    def test_reference_list_gives_the_reviewed_target_under_every_awk(self):
+        base = ROOT / 'sd-card/mod/uk-localization/target'
+        original = (base / '2d00.original.hex').read_text().strip()
+        target = (base / '2d00.uk.hex').read_text().strip()
+        for awk in self.awks():
+            with self.subTest(awk=awk):
+                r = self.run_awk(awk, 'target', original)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(r.stdout.strip(), target)
+
+    def test_own_lists_match_an_independent_python_build(self):
+        lists = [OWN_LIST, OWN_LIST[:1], [('de_DE', 3), ('ar_SA', 1), ('en_GB', 3), ('en_SA', 2)],
+                 [(c, 1) for c in FIRMWARE_LANGS.split(',')]]
+        for awk in self.awks():
+            for records in lists:
+                with self.subTest(awk=awk, n=len(records)):
+                    data = dataset_2d00(records, b'07')
+                    listed = self.run_awk(awk, 'list', data)
+                    self.assertEqual(listed.stdout.split(), [c for c, _ in records], listed.stderr)
+                    built = self.run_awk(awk, 'target', data)
+                    self.assertEqual(built.stdout.strip(), with_ukrainian(records, b'07'), built.stderr)
+
+    def test_unusable_lists_are_refused(self):
+        good = dataset_2d00(OWN_LIST)
+        wide = FIRMWARE_LANGS + ',' + ','.join(f'x{chr(97 + i)}_XX' for i in range(10))
+        cases = {
+            'CRC is invalid': (good[:-4] + '0000', FIRMWARE_LANGS),
+            'en_GB is missing': (dataset_2d00(OWN_LIST[1:]), FIRMWARE_LANGS),
+            'not in this firmware': (dataset_2d00(OWN_LIST + [('zh_CN', 1)]), FIRMWARE_LANGS),
+            'listed twice': (dataset_2d00(OWN_LIST + [('nl_NL', 1)]), FIRMWARE_LANGS),
+            'uk_UA is already listed': (dataset_2d00(OWN_LIST + [('uk_UA', 1)]), FIRMWARE_LANGS),
+            'unknown voice byte': (dataset_2d00(OWN_LIST[:-1] + [('hu_HU', 9)]), FIRMWARE_LANGS),
+            'not a language code': (dataset_2d00(OWN_LIST + [('EN_gb', 1)]), FIRMWARE_LANGS),
+            'data after the language list': (dataset_2d00(OWN_LIST)[:200] + '7' + dataset_2d00(OWN_LIST)[201:], FIRMWARE_LANGS),
+            'at most 19': (dataset_2d00([(c, 1) for c in wide.split(',') if c != 'ar_SA'][:19]), wide),
+            '389 bytes': (good[:-2], FIRMWARE_LANGS),
+        }
+        for awk in self.awks():
+            for reason, (data, allowed) in cases.items():
+                with self.subTest(awk=awk, reason=reason):
+                    if reason == 'data after the language list':
+                        body = bytes.fromhex(data)[:-2]
+                        data = (body + crc16(body)).hex().upper()
+                    r = self.run_awk(awk, 'target', data, allowed)
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn(reason, r.stdout)
+
+
+class UnitCommandTests(unittest.TestCase):
+    """The head unit has no tr, awk, sed, sha1sum, date, du, cut, wc, ...: scripts may call only these."""
+    # From the read-only listing of /proc/boot, /bin, /usr and /sbin on the A4 unit (2026-10-22), plus shell builtins.
+    ON_UNIT = {'cat', 'cp', 'df', 'echo', 'head', 'ls', 'mkdir', 'mount', 'mv', 'on', 'rm', 'sleep', 'sync'}
+    BUILTINS = {'break', 'cd', 'continue', 'exec', 'exit', 'export', 'kill', 'read', 'return', 'set', 'shift',
+                'trap', 'unset', 'wait', 'test', '['}
+    KEYWORDS = {'if', 'then', 'else', 'elif', 'fi', 'for', 'while', 'do', 'done', 'case', 'esac', 'in', 'until'}
+
+    def commands(self, path):
+        import re
+        text = path.read_text()
+        functions = set(re.findall(r'^([A-Za-z_][A-Za-z0-9_]*)\(\) \{', text, re.M))
+        text = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('#'))
+        text = re.sub(r"'[^']*'", "''", text)  # awk programs and literals, also across lines
+        # Inside double quotes only command substitutions run commands.
+        text = re.sub(r'"(?:[^"\\]|\\.)*"', lambda m: ' ; '.join(re.findall(r'\$\([^()]*\)', m.group(0))) or '""', text)
+        found = set()
+        for line in text.splitlines():
+            if re.match(r'^\s*[^\s()]+\)', line):
+                continue
+            line = re.sub(r'\s#.*$', '', line)
+            for m in re.finditer(r'(?:^|[;|&({]|\$\(|\bthen\b|\bdo\b|\belse\b)\s*(?:!\s+)?([a-z_][a-z0-9_.-]*)(?=\s|;|\)|$)', line):
+                word = m.group(1)
+                if word not in self.KEYWORDS and word not in functions:
+                    found.add(word)
+        return found
+
+    def test_scripts_call_only_commands_present_on_the_unit(self):
+        for name in ('sd-card/mod/uk-localization/scripts/localization.sh', 'sd-card/mod/custom.sh', 'sd-card/mod/command.sh'):
+            with self.subTest(script=name):
+                extra = self.commands(ROOT / name) - self.ON_UNIT - self.BUILTINS
+                self.assertFalse(extra, f'{name} calls commands the unit may not have: {sorted(extra)}')
+
+    def test_the_checker_sees_a_bare_tr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'x.sh'
+            path.write_text('CR=$(echo x | tr x y)\nfoo() { :; }\nfoo\n')
+            self.assertIn('tr', self.commands(path))
+            self.assertNotIn('foo', self.commands(path))
+
+
 class AwkCompatibilityTests(unittest.TestCase):
     """The unit's awk is gawk: a user function named like a gawk builtin (xor) is a hard syntax error there."""
     def test_blob_awk_defines_no_function_named_like_a_gawk_builtin(self):
@@ -281,24 +417,25 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
         body = b'en_US\0' * 3 + b'C1'
         return (body + binascii.crc_hqx(body, 0xffff).to_bytes(2, 'big')).hex().upper()
 
-    def test_differing_datasets_are_reported_without_writing(self):
+    def test_other_default_languages_are_kept_and_never_written(self):
         us = self.us_defaults()
-        (self.store / '3221422085').write_text(us + '\n')
-        for action in ['CHECK', 'INSTALL']:
-            result = self.run_action(action)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn('0x280 (default languages, key 3221422085) differs; current: ' + us, result.stdout)
-            self.assertNotIn('2D00 (visible languages', result.stdout)
-        self.assertFalse(self.state.exists())
-        self.assertFalse((self.root / 'writes').exists())
+        defaults = self.store / '3221422085'
+        defaults.write_text(us + '\n')
+        self.success(self.run_action('CHECK'))
+        self.assertIn('Language profile: reference', self.result.stdout)
+        self.success(self.run_action('INSTALL'))
+        self.assertEqual((self.state / 'baseline/280.hex').read_text().strip(), us)
+        self.success(self.run_action('RESTORE'))
+        self.assert_back_to_stock()
+        self.assertEqual(defaults.read_text().strip(), us)
+        self.assertEqual((self.root / 'writes').read_text().splitlines(), ['3221422086'] * 2)
 
     def test_issue_2_visible_languages_block_all_install_paths(self):
         (self.store / '3221422086').write_bytes(self.sources['target/2d00.uk.hex'])
         for action in ('CHECK', 'INSTALL_WITH_VOICE'):
             result = self.run_action(action)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn('2D00 (visible languages', result.stdout)
-            self.assertNotIn('0x280 (default languages', result.stdout)
+            self.assertIn('uk_UA is already listed', result.stdout)
             self.assertIsNone(self.arm())
         self.assertFalse((self.root / 'writes').exists())
         self.assertFalse(self.state.exists())
@@ -332,9 +469,12 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
         data = self.us_defaults()
         defaults = self.store / '3221422085'
         defaults.write_text(data)
-        for action in ['CHECK', 'VOICE_INSTALL']:
-            self.assertNotEqual(self.run_action(action).returncode, 0)
-            self.assertIsNone(self.arm())
+        # GEM must still reach RESTORE without telnet: CHECK warns and offers it.
+        self.success(self.press())
+        self.assertIn('0x280 differs from the saved original', self.result.stdout)
+        self.assertEqual(self.arm(), 'RESTORE 1')
+        self.assertNotEqual(self.run_action('VOICE_INSTALL').returncode, 0)
+        self.assertIsNone(self.arm())
         self.success(self.run_action('RESTORE'))
         self.assertEqual(defaults.read_text(), data)
         self.assertNotIn('NEXT: restart', self.result.stdout)
@@ -581,15 +721,15 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
         self.success(self.run_action('RESTORE'))
         self.assertFalse((self.state / 'PENDING').exists())
 
-    def assert_back_to_stock(self):
+    def assert_back_to_stock(self, dataset=None):
         for name, dest in [('lang_data.zip', 'jars/lang_data.zip'), ('lang_hmi_builtin.config', 'lang_hmi_builtin.config'),
                            ('language_lut_hmi.txt', 'language_lut_hmi.txt'),
                            ('1100066.png', 'images/HMISettingsEvoHigh/1100066.png')]:
             self.assertEqual((self.lsd / dest).read_bytes(), self.sources['stock/' + name], name)
         self.assertFalse((self.lsd / 'jars/lang_uk_hook.jar').exists())
         self.assertFalse((self.lsd / 'images/HMISettingsEvoHigh/1100076.png').exists())
-        self.assertEqual((self.store / '3221422086').read_text().strip().upper(),
-                         self.sources['target/2d00.original.hex'].decode('ascii').strip().upper())
+        expected = dataset or self.sources['target/2d00.original.hex'].decode('ascii')
+        self.assertEqual((self.store / '3221422086').read_text().strip().upper(), expected.strip().upper())
         self.assertFalse((self.state / 'PENDING').exists())
         self.assertTrue((self.state / 'RESTORED').exists())
         self.assertFalse((self.state / 'INSTALLED').exists())
@@ -779,6 +919,109 @@ if [ -n "${TEST_BAD_READ:-}" ]; then echo invalid; else cat "$TEST_ROOT/persiste
         self.success(self.press())
         self.assertFalse((self.lsd / 'jars/lang_uk_hook.jar').exists())
         self.assertEqual((self.lsd / 'jars/lang_data.zip').read_bytes(), self.sources['stock/lang_data.zip'])
+
+
+    def use_own_list(self, records=OWN_LIST):
+        data = dataset_2d00(records)
+        (self.store / '3221422086').write_text(data + '\n')
+        (self.store / '3221422085').write_text(OWN_280 + '\n')
+        return data
+
+    def test_own_language_list_installs_through_gem_and_restores_its_own_bytes(self):
+        own = self.use_own_list()
+        self.success(self.press())
+        out = self.result.stdout
+        self.assertIn('Language profile: own-list', out)
+        self.assertIn('Visible languages before: en_GB cs_CZ de_DE nl_NL', out)
+        self.assertIn('Visible languages with Ukrainian: en_GB cs_CZ de_DE nl_NL fr_FR it_IT pl_PL pt_PT ru_RU es_ES sv_SE tr_TR no_NO hu_HU uk_UA', out)
+        self.assertIn('CHECK PASS', out)
+        self.assertEqual(self.arm(), 'INSTALL 1')
+        self.assertFalse(self.state.exists())
+        self.assertFalse((self.root / 'writes').exists())
+        self.success(self.press())
+        self.assertIn('a failed install rolls back by itself', self.result.stdout)
+        self.success(self.press())
+        self.assertIn('SUCCESS: INSTALL', self.result.stdout)
+        self.assertEqual((self.store / '3221422086').read_text().strip(), with_ukrainian(OWN_LIST))
+        self.assertEqual((self.store / '3221422085').read_text().strip(), OWN_280)
+        self.assertEqual((self.lsd / 'jars/lang_uk_voice.jar').read_bytes(), self.sources['payload/lang_uk_voice.jar'])
+        self.assertEqual((self.state / 'baseline/2d00.hex').read_text().strip(), own)
+        sd_copies = list((self.package / 'backups').glob('baseline-*/2d00.hex'))
+        self.assertEqual([p.read_text().strip() for p in sd_copies], [own])
+        self.success(self.press())
+        self.assertIn('nothing needs to be done', self.result.stdout)
+        self.assertEqual(self.arm(), 'RESTORE 1')
+        self.success(self.press())
+        self.success(self.press())
+        self.assertIn('SUCCESS: RESTORE', self.result.stdout)
+        self.assert_back_to_stock(own)
+        self.assertFalse((self.lsd / 'jars/lang_uk_voice.jar').exists())
+        self.assertEqual((self.store / '3221422085').read_text().strip(), OWN_280)
+        self.success(self.press())
+        self.assertIn('package can be installed again', self.result.stdout)
+        self.assertEqual((self.root / 'writes').read_text().splitlines(), ['3221422086'] * 2)
+
+    def test_own_list_failed_write_rolls_back_to_its_own_bytes(self):
+        own = self.use_own_list()
+        result = self.run_action('INSTALL_WITH_VOICE', TEST_FAIL_WRITE_ONCE='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('ROLLED BACK', result.stdout)
+        self.assert_back_to_stock(own)
+        self.assertFalse((self.lsd / 'jars/lang_uk_voice.jar').exists())
+
+    def test_own_list_failed_rollback_is_restored_from_the_gem_menu(self):
+        own = self.use_own_list()
+        self.assertNotEqual(self.run_action('INSTALL', TEST_FAIL_WRITE='1').returncode, 0)
+        self.assertTrue((self.state / 'PENDING').exists())
+        self.assertNotEqual(self.press().returncode, 0)
+        self.assertEqual(self.arm(), 'RESTORE 1')
+        self.assertNotEqual(self.press().returncode, 0)
+        self.success(self.press())
+        self.assert_back_to_stock(own)
+
+    def test_own_list_internal_recovery_without_sd(self):
+        own = self.use_own_list()
+        self.success(self.run_action('INSTALL'))
+        recovery = self.state / 'recovery'
+        self.sd.rename(self.root / 'removed-sd')
+        result = subprocess.run([SHELL, str(recovery / 'scripts/localization.sh'), 'RESTORE'],
+                                env={**os.environ, 'TEST_ROOT': str(self.root)}, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_back_to_stock(own)
+
+    def test_own_list_with_arabic_drops_it_and_restore_brings_it_back(self):
+        records = OWN_LIST[:5] + [('ar_SA', 1)] + OWN_LIST[5:]
+        own = self.use_own_list(records)
+        self.success(self.run_action('INSTALL'))
+        installed = (self.store / '3221422086').read_text().strip()
+        self.assertEqual(installed, with_ukrainian(records))
+        self.assertNotIn('61725F5341', installed)
+        self.success(self.run_action('RESTORE'))
+        self.assert_back_to_stock(own)
+
+    def test_changed_own_list_after_check_is_not_installed(self):
+        self.use_own_list()
+        self.success(self.press())
+        self.success(self.press())
+        self.use_own_list(OWN_LIST[:-1])
+        result = self.press()
+        self.assertIn('Language profile: own-list', result.stdout)
+        self.assertEqual((self.store / '3221422086').read_text().strip(), with_ukrainian(OWN_LIST[:-1]))
+        self.assertEqual((self.state / 'baseline/2d00.hex').read_text().strip(), dataset_2d00(OWN_LIST[:-1]))
+
+    def test_unusable_own_lists_are_refused_without_writing(self):
+        for reason, records in [('en_GB is missing', OWN_LIST[1:]),
+                                ('not in this firmware', OWN_LIST + [('zh_CN', 1)]),
+                                ('uk_UA is already listed', OWN_LIST + [('uk_UA', 1)])]:
+            with self.subTest(reason=reason):
+                self.use_own_list(records)
+                for action in ('CHECK', 'INSTALL_WITH_VOICE'):
+                    result = self.run_action(action)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(reason, result.stdout)
+                    self.assertIsNone(self.arm())
+                self.assertFalse(self.state.exists())
+                self.assertFalse((self.root / 'writes').exists())
 
 
 class CommandWrapperTests(unittest.TestCase):

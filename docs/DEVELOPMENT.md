@@ -11,7 +11,7 @@ python3 tools/package_release.py
 ```
 
 The release build requires clean, committed SD files, README and docs. For local validation only,
-`python3 tools/package_release.py --preview --output dist/mhi2-ukrainian-localization-k3344-k3346-v1.1.3-rc.5.preview.zip`
+`python3 tools/package_release.py --preview --output dist/mhi2-ukrainian-localization-k3344-k3346-v1.1.3-rc.6.preview.zip`
 uses edited files at paths already present in HEAD. New drafts, including staged additions, are excluded.
 The packaging tool refuses existing output; use `--output` with a fresh filename. Runtime checks use M.I.B.'s SHA-1
 utility; package metadata and the release sidecar also use SHA-256. Checksums detect transfer corruption, not

@@ -81,6 +81,8 @@ SECONDS=${SECONDS:-0}
 progress() { echo "$*" >&3; echo "$*" >> "$LOG"; }
 # tick MESSAGE: a status line with the elapsed seconds, on the screen and in the log.
 tick() { say "[${SECONDS}s] $*"; }
+# The unit has no tr: join the first three lines of a file with | using the package awk.
+first_lines() { "$AWK" 'NR <= 3 { printf "%s|", $0 }' "$1" 2>/dev/null; }
 # run_timed LABEL LIMIT OUTFILE COMMAND...: run COMMAND in the background (stdin /dev/null, output to
 # OUTFILE), print a heartbeat every 5 s so the screen shows it is alive, and stop it after LIMIT seconds.
 run_timed() {
@@ -101,7 +103,7 @@ wait_progress() {
             kill "$RT_PID" 2>/dev/null
             progress "ERROR: $RT_LABEL did not finish within ${RT_LIMIT}s; termination requested."
             if [ "${2:-}" = pipe ]; then
-                progress "  partial output: $(head -3 "$RT_OUT" 2>/dev/null | tr '\n' '|')"
+                progress "  partial output: $(first_lines "$RT_OUT")"
             elif [ "$MUTATING" = 1 ]; then
                 # A writer may still be running. Never race it with rollback.
                 ROLLBACK_BLOCKED=1
@@ -188,7 +190,7 @@ menu_step() {
     else
         say "CONFIRM (step 2 of 3) before $MENU_TARGET. Continue only if ALL of these are true:"
         say ' - stable external power is connected'
-        say ' - recovery access (telnet or SSH from a laptop) was verified'
+        say ' - (recommended) telnet or SSH access from a laptop; a failed install rolls back by itself and RESTORE runs from this same GEM item'
         say ' - a full M.I.B. backup was made and copied off the SD'
         say "Run this item ONE more time to $MENU_TARGET now."
         if [ -n "$PROBLEM" ]; then
@@ -284,7 +286,7 @@ verify_manifest() {
     SEEN='|'
     while read -r EXPECTED REL; do
         case $REL in
-            payload/lang_data.zip|payload/lang_uk_hook.jar|payload/lang_uk_voice.jar|payload/lang_hmi_builtin.config|payload/1100076.png|stock/lang_data.zip|stock/lang_hmi_builtin.config|stock/language_lut_hmi.txt|stock/1100066.png|scripts/localization.sh|scripts/blob.awk|target/2d00.original.hex|target/2d00.uk.hex|target/280.original.hex|HMI.sha1) ;;
+            payload/lang_data.zip|payload/lang_uk_hook.jar|payload/lang_uk_voice.jar|payload/lang_hmi_builtin.config|payload/1100076.png|stock/lang_data.zip|stock/lang_hmi_builtin.config|stock/language_lut_hmi.txt|stock/1100066.png|scripts/localization.sh|scripts/blob.awk|scripts/dataset.awk|target/2d00.original.hex|target/2d00.uk.hex|target/280.original.hex|HMI.sha1) ;;
             *) die 'Invalid manifest path' ;;
         esac
         case $SEEN in *"|$REL|"*) die 'Duplicate manifest path' ;; esac
@@ -294,7 +296,7 @@ verify_manifest() {
         [ "$ACTUAL" = "$EXPECTED" ] || die "Package checksum mismatch: $REL"
         say "  [${SECONDS}s] ok $REL"
     done < "$PACKAGE/SHA1SUMS"
-    [ "$COUNT" -eq 15 ] || die 'Incomplete package manifest'
+    [ "$COUNT" -eq 16 ] || die 'Incomplete package manifest'
 }
 verify_stock() {
     equal "$LSD/jars/lang_data.zip" "$PACKAGE/stock/lang_data.zip" || die 'Language ZIP is not the reviewed stock baseline'
@@ -309,10 +311,11 @@ baseline_differs() {
 }
 
 verify_install_source() {
+    [ "$TARGET" != UNAVAILABLE ] || die "Ukrainian cannot be added to this language list: $TARGET_ERROR"
     require_space
     verify_stock
     [ "$CURRENT" = "$ORIGINAL" ] && [ "$CURRENT280" = "$ORIGINAL280" ] ||
-        baseline_differs 'Datasets differ from reviewed originals. Do not force INSTALL. See issue #2.'
+        baseline_differs 'Datasets changed since the originals were saved. Do not force INSTALL.'
     for FILE in "$LSD/jars/lang_uk_hook.jar" "$LSD/jars/lang_uk_voice.jar" "$LSD/images/HMISettingsEvoHigh/1100076.png"; do
         [ ! -e "$FILE" ] && [ ! -L "$FILE" ] || die "Existing unmanaged localization file: $FILE"
     done
@@ -337,8 +340,8 @@ verify_backup() {
     if [ -e "$BACKUP/1100066.png" ]; then
         equal "$BACKUP/1100066.png" "$PACKAGE/stock/1100066.png" || die 'Baseline damaged: 1100066.png'
     fi
-    equal "$BACKUP/2d00.hex" "$PACKAGE/target/2d00.original.hex" || die 'Dataset baseline damaged'
-    equal "$BACKUP/280.hex" "$PACKAGE/target/280.original.hex" || die 'Default-language baseline damaged'
+    [ "$(cat "$BACKUP/2d00.hex")" = "$ORIGINAL" ] || die 'Dataset baseline damaged'
+    [ "$(cat "$BACKUP/280.hex")" = "$ORIGINAL280" ] || die 'Default-language baseline damaged'
 }
 require_space() {
     # QNX `df -k` prints NO header line (the unit: "/dev/mnand0t177 995280 716943 278337 73% /mnt/app/"), and a
@@ -488,7 +491,7 @@ if ! make_lock; then
     fi
     say 'Replaced a stale lock left by an interrupted run.'
 fi
-trap 'close_app; rm -f "$LOCK" "$READER_TMP" "$READER_TMP.hash" "$READER_TMP.wr" "$READER_TMP.sync"' 0
+trap 'close_app; rm -f "$LOCK" "$READER_TMP" "$READER_TMP.hash" "$READER_TMP.wr" "$READER_TMP.sync" "$READER_TMP.target" "$READER_TMP.280"' 0
 trap 'exit 1' 1 2 15
 
 [ "$#" -le 1 ] || die 'Expected at most one action'
@@ -503,7 +506,7 @@ case $ACTION in CHECK|INSTALL|INSTALL_WITH_VOICE|RESTORE|VOICE_INSTALL|VOICE_RES
 if [ "$PACKAGE" = "$RECOVERY" ]; then
     case $ACTION in CHECK|RESTORE) ;; *) die 'Internal recovery supports only CHECK or RESTORE' ;; esac
 fi
-say "Ukrainian localization 1.1.3-rc.5 / action=$ACTION"
+say "Ukrainian localization 1.1.3-rc.6 / action=$ACTION"
 # INSTALL_WITH_VOICE = INSTALL plus the English voice hook in one run. It reuses the INSTALL path (checks, journal,
 # automatic rollback, which also removes the voice hook) and only adds the voice file and its read-back.
 WITH_VOICE=0
@@ -511,7 +514,7 @@ if [ "$ACTION" = INSTALL_WITH_VOICE ]; then
     WITH_VOICE=1
     ACTION=INSTALL
 fi
-say "[${SECONDS}s] Checking the package files (15)..."
+say "[${SECONDS}s] Checking the package files (16)..."
 verify_manifest
 EXPECTED_HMI=$(cat "$PACKAGE/HMI.sha1") || die 'Missing HMI fingerprint'
 say "[${SECONDS}s] Fingerprinting the HMI image (about 58 MB, this can take a minute)..."
@@ -535,7 +538,7 @@ read_eeprom() {
             END { if (length(out) != expected * 2) exit 1; print out }
         ' "$READER_TMP" | "$XXD" -r -p | "$SED" 's/[^a-zA-Z0-9_-]//g')
         [ -z "$EEPROM_VALUE" ] || return 0
-        progress "  EEPROM output not understood: $(head -3 "$READER_TMP" 2>/dev/null | tr '\n' '|')"
+        progress "  EEPROM output not understood: $(first_lines "$READER_TMP")"
     done
     return 1
 }
@@ -557,9 +560,9 @@ if [ -z "$TRAIN" ] || [ -z "$MU" ]; then
         read_eeprom 3B9 4 && { [ -n "$MU" ] || MU=$EEPROM_VALUE; }
     fi
 fi
-CR=$(echo x | tr x '\015')
-TRAIN=${TRAIN%"$CR"}
-MU=${MU%"$CR"}
+# Drop a trailing CR or other stray bytes (the unit has no tr).
+[ -z "$TRAIN" ] || TRAIN=$(echo "$TRAIN" | "$SED" 's/[^A-Za-z0-9_]//g')
+[ -z "$MU" ] || MU=$(echo "$MU" | "$SED" 's/[^A-Za-z0-9_]//g')
 case $TRAIN in
     MHI2_ER_AUG22_K3344|MHI2_ER_AUG22_K3346) ;;
     '') ;;
@@ -592,17 +595,49 @@ CURRENT280=$(blob "$KEY280" 22) || {
     CURRENT280=UNREADABLE
     say 'WARNING: unreadable 0x280 will be left untouched.'
 }
-ORIGINAL=$(cat "$PACKAGE/target/2d00.original.hex") || die 'Missing original dataset'
-TARGET=$(cat "$PACKAGE/target/2d00.uk.hex") || die 'Missing target dataset'
-ORIGINAL280=$(cat "$PACKAGE/target/280.original.hex") || die 'Missing original defaults'
+REF2D00=$(cat "$PACKAGE/target/2d00.original.hex") || die 'Missing reference dataset'
+REF2D00UK=$(cat "$PACKAGE/target/2d00.uk.hex") || die 'Missing reference target dataset'
+ALLOWED=$("$SED" 's/[0-9]//g' "$PACKAGE/stock/lang_hmi_builtin.config") || die 'Cannot read the firmware language list'
+# Originals: the copy saved before the first write on this unit, else the unit's own current values.
+if [ -e "$STATE" ]; then
+    [ -f "$BACKUP/2d00.hex" ] && [ -f "$BACKUP/280.hex" ] || die 'Saved original datasets are missing'
+    ORIGINAL=$(cat "$BACKUP/2d00.hex") || die 'Cannot read saved visible languages'
+    ORIGINAL280=$(cat "$BACKUP/280.hex") || die 'Cannot read saved default languages'
+    ORIGIN='saved before the first install on this unit'
+else
+    ORIGINAL=$CURRENT
+    ORIGINAL280=$CURRENT280
+    ORIGIN='read from this unit now'
+fi
+echo "$ORIGINAL280" > "$READER_TMP.280" || die 'Cannot stage default languages'
+"$AWK" -v bytes=22 -f "$PACKAGE/scripts/blob.awk" "$READER_TMP.280" > /dev/null || die 'Original default languages (0x280) fail the CRC check'
+ORIGINAL_LIST=$("$AWK" -v mode=list -v data="$ORIGINAL" -v allowed="$ALLOWED" -f "$PACKAGE/scripts/dataset.awk" < /dev/null) ||
+    die "Original visible languages (2D00) cannot be used: ${ORIGINAL_LIST#ERROR: }"
+if TARGET=$("$AWK" -v mode=target -v data="$ORIGINAL" -v allowed="$ALLOWED" -f "$PACKAGE/scripts/dataset.awk" < /dev/null); then
+    TARGET_LIST=$("$AWK" -v mode=list -v data="$TARGET" -v allowed="$ALLOWED" -f "$PACKAGE/scripts/dataset.awk" < /dev/null)
+    TARGET_ERROR=
+else
+    TARGET_ERROR=${TARGET#ERROR: }
+    TARGET=UNAVAILABLE
+fi
+if [ "$ORIGINAL" = "$REF2D00" ]; then
+    PROFILE=reference
+    [ "$TARGET" = "$REF2D00UK" ] || die 'Internal error: the reference dataset does not give the reviewed target'
+else
+    PROFILE=own-list
+fi
+say "[${SECONDS}s] Language profile: $PROFILE (originals $ORIGIN)."
+say "  Visible languages before: $ORIGINAL_LIST"
+if [ "$TARGET" != UNAVAILABLE ]; then
+    say "  Visible languages with Ukrainian: $TARGET_LIST"
+    say '  Default languages (0x280) are kept as they are.'
+fi
+echo "$TARGET" > "$READER_TMP.target" || die 'Cannot stage target dataset'
 if [ "$CURRENT" != UNREADABLE ] && [ "$CURRENT280" != UNREADABLE ]; then
     tick 'Persistence values read and CRC-checked.'
 fi
 if [ "$CURRENT280" != "$ORIGINAL280" ] && [ -e "$STATE" ]; then
-    say 'WARNING: 0x280 differs. RESTORE leaves default languages untouched.'
-    if [ "$ACTION" = CHECK ] && [ -f "$STATE/INSTALLED" ] && [ ! -f "$STATE/PENDING" ]; then
-        die 'Default languages differ. Review 0x280 before changing the installation.'
-    fi
+    say 'WARNING: 0x280 differs from the saved original. RESTORE leaves default languages untouched.'
 fi
 
 if [ "$ACTION" = CHECK ]; then
@@ -630,12 +665,12 @@ if [ "$ACTION" = CHECK ]; then
             OFFER=RESTORE
         elif [ -f "$STATE/RESTORED" ]; then
             verify_install_source
-            say 'CHECK PASS: stock baseline restored; package can be installed again.'
+            say 'CHECK PASS: original language files and list restored; package can be installed again.'
             OFFER=INSTALL
         else die 'Unfinished package state exists; inspect the recovery log'; fi
     else
         verify_install_source
-        say 'CHECK PASS: exact stock baseline, valid package, tools and free space.'
+        say "CHECK PASS: stock language files, valid $PROFILE language list, package, tools and free space."
         OFFER=INSTALL
     fi
     if [ "$MENU" = 1 ] && [ "$SD_LOG" = 0 ]; then
@@ -707,7 +742,7 @@ case $ACTION in
         if [ "$WITH_VOICE" = 1 ]; then activate "$PACKAGE/payload/lang_uk_voice.jar" "$LSD/jars/lang_uk_voice.jar"; fi
         sync_progress || die 'Cannot sync resources'
         tick "Resource files are in place; now the language list dataset (written last)."
-        write_blob "$KEY" "$PACKAGE/target/2d00.uk.hex" 389
+        write_blob "$KEY" "$READER_TMP.target" 389
         tick "Verifying the installed files..."
         CURRENT=$READBACK
         CURRENT280=$(blob "$KEY280" 22) || die 'Cannot verify defaults'

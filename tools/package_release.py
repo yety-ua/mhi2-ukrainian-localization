@@ -2,7 +2,7 @@
 """Validate the reviewed SD overlay and create a fresh release ZIP.
 
 Usage: python3 tools/package_release.py
-Output: dist/mhi2-ukrainian-localization-k3344-k3346-v1.1.3-rc.4.zip
+Output: dist/mhi2-ukrainian-localization-k3344-k3346-v1.1.3-rc.6.zip
 """
 import argparse
 import hashlib
@@ -20,7 +20,7 @@ def validated_sources():
     metadata = json.loads((PACKAGE / 'package.json').read_text())
     result = {}
     lines = (PACKAGE / 'SHA1SUMS').read_text().splitlines()
-    if len(lines) != 15:
+    if len(lines) != 16:
         raise ValueError('Incomplete manifest')
     seen = set()
     for line in lines:
@@ -107,7 +107,7 @@ def build(output, *, preview=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, default=ROOT / 'dist/mhi2-ukrainian-localization-k3344-k3346-v1.1.3-rc.4.zip')
+    parser.add_argument('--output', type=Path, default=ROOT / 'dist/mhi2-ukrainian-localization-k3344-k3346-v1.1.3-rc.6.zip')
     parser.add_argument('--preview', action='store_true', help='Local .preview.zip from edited HEAD paths')
     args = parser.parse_args()
     build(args.output.resolve(), preview=args.preview)
